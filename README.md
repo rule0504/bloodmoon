@@ -23,8 +23,12 @@
 | `data.js` | 무기 · 유물 · 방어구 · 스킬 트리 · 막/보스 데이터 |
 | `game.js` | 게임 본체 (Canvas 렌더·물리·전투·저장) |
 | `assets/` | 픽셀 아트 스프라이트 · 배경 · 이펙트 · UI 이미지 |
+| `manifest.webmanifest` | PWA 앱 매니페스트 (앱 이름 · 아이콘 · 가로 고정 standalone) |
+| `sw.js` | PWA 서비스 워커 (Network-first + 캐시 폴백 — 설치·오프라인 플레이) |
+| `icons/` | 앱 아이콘 `icon-192.png`(any) · `icon-512.png`(any maskable) |
 
 - 외부 라이브러리·외부 폰트 없이 정적 파일만으로 동작합니다. (GitHub Pages `main` / `/`)
 - 진행 기록은 브라우저 `localStorage`에 저장됩니다.
+- Chrome Android에서 **앱 설치**로 홈 화면·런처에 설치해 가로 전체 화면 앱처럼 플레이할 수 있습니다.
 
 현재 버전: **v1.4.17**

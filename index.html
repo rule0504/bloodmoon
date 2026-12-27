@@ -3,16 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#07090d">
+<meta name="theme-color" content="#0b0c10">
 <title>🌒 블러드문: 월식의 성채</title>
-<!-- 🛡️ 다운로드·설치·페이지 저장 방지 (v1.4.17 재배포): 앱 설치 프롬프트 · 우클릭 저장 메뉴 · 이미지 드래그 저장 · Ctrl/Cmd+S(페이지 저장)·U(소스 보기)·P(인쇄 저장)·F12/개발자 도구 차단.
+<!-- 📱 PWA 앱 설치 활성화: manifest.webmanifest + sw.js + 아이콘. Chrome Android "앱 설치"로 홈 화면·런처에 설치된다. -->
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<!-- 🛡️ 페이지 저장·복사 방지: 우클릭 저장 메뉴 · 이미지 드래그 저장 · 텍스트 선택 · Ctrl/Cmd+S(페이지 저장)·U(소스 보기)·P(인쇄 저장)·F12/개발자 도구 차단.
+     PWA 앱 설치는 허용한다(beforeinstallprompt는 막지 않는다 — v1.4.17의 설치 차단 제거).
      게임 조작 키(J/K/Q/E/F/Shift/Space/WASD/방향키)와 입력칸은 건드리지 않는다 — 조합키(ctrl/meta)가 정확히 눌린 경우만 막는다. -->
 <script>
 (function () {
   'use strict';
   function guard() {
-    // 앱 설치(PWA) 프롬프트 차단 — manifest.json / sw.js 없음 유지
-    window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); }, false);
     // 우클릭(저장) 메뉴 · 이미지 드래그 저장 차단 (모바일 길게 누르기 메뉴 포함)
     window.addEventListener('contextmenu', function (e) { e.preventDefault(); }, true);
     window.addEventListener('dragstart', function (e) { e.preventDefault(); }, true);
@@ -136,5 +139,11 @@
 
 <script src="data.js"></script>
 <script src="game.js"></script>
+<script>
+// 📱 PWA 서비스 워커 등록 — 앱 설치·오프라인 캐시. 설치 가능 조건: 매니페스트 + SW fetch 핸들러.
+if ('serviceWorker' in navigator && window.top === window.self && /^https?:$/.test(location.protocol)) {
+  window.addEventListener('load', function () { navigator.serviceWorker.register('./sw.js').catch(function () {}); });
+}
+</script>
 </body>
 </html>
