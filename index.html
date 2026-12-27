@@ -5,6 +5,38 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#07090d">
 <title>🌒 블러드문: 월식의 성채</title>
+<!-- 🛡️ 다운로드·설치·페이지 저장 방지 (v1.4.17 재배포): 앱 설치 프롬프트 · 우클릭 저장 메뉴 · 이미지 드래그 저장 · Ctrl/Cmd+S(페이지 저장)·U(소스 보기)·P(인쇄 저장)·F12/개발자 도구 차단.
+     게임 조작 키(J/K/Q/E/F/Shift/Space/WASD/방향키)와 입력칸은 건드리지 않는다 — 조합키(ctrl/meta)가 정확히 눌린 경우만 막는다. -->
+<script>
+(function () {
+  'use strict';
+  function guard() {
+    // 앱 설치(PWA) 프롬프트 차단 — manifest.json / sw.js 없음 유지
+    window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); }, false);
+    // 우클릭(저장) 메뉴 · 이미지 드래그 저장 차단 (모바일 길게 누르기 메뉴 포함)
+    window.addEventListener('contextmenu', function (e) { e.preventDefault(); }, true);
+    window.addEventListener('dragstart', function (e) { e.preventDefault(); }, true);
+    // 텍스트 선택 시작 차단 (입력칸 input/textarea/contenteditable 은 그대로 둔다)
+    window.addEventListener('selectstart', function (e) {
+      var t = e.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      e.preventDefault();
+    }, true);
+    // 페이지 저장 · 소스 보기 · 인쇄 저장 · 개발자 도구: 정확한 조합키만 차단
+    window.addEventListener('keydown', function (e) {
+      var k = (e.key || '').toLowerCase();
+      var mod = e.ctrlKey || e.metaKey;
+      var block = false;
+      if (e.key === 'F12' || k === 'f12') block = true;                                       // 개발자 도구
+      else if (mod && !e.altKey && !e.shiftKey && (k === 's' || k === 'u' || k === 'p')) block = true; // Ctrl/Cmd+S·U·P
+      else if (mod && e.shiftKey && !e.altKey && (k === 'i' || k === 'j' || k === 'c')) block = true;   // Ctrl+Shift+I/J/C (개발자 도구·콘솔·요소 검사)
+      if (block) { e.preventDefault(); e.stopPropagation(); }
+    }, true);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', guard, { once: true });
+  else guard();
+})();
+</script>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
