@@ -1,7 +1,7 @@
-/* 《블러드문: 월식의 성채》 v1.4.17 — PWA 서비스 워커 (크롬 Android 설치 가능 조건: fetch 핸들러 + 매니페스트)
+/* 《블러드문: 월식의 성채》 v1.4.18 — PWA 서비스 워커 (크롬 Android 설치 가능 조건: fetch 핸들러 + 매니페스트)
    전략: Network-first with cache fallback — 온라인이면 항상 최신 파일, 오프라인이면 마지막 캐시로 플레이.
    범위: 같은 출처(GitHub Pages /bloodmoon/)의 GET 요청만 다룬다. */
-const VERSION = 'v1.4.17';
+const VERSION = 'v1.4.18';
 const CACHE = 'bloodmoon-' + VERSION;
 const CORE = [
   './',

@@ -7877,8 +7877,23 @@
     w8: { src: 'assets/held_w8.png', gx: 4.1, gy: 22.0, rest: -0.55 },
     w9: { src: 'assets/held_w9.png', gx: 7.2, gy: 22.0, rest: -0.85 },
     w10: { src: 'assets/held_w10.png', gx: 12.2, gy: 11.0, rest: -0.12 },
-    w11: { src: 'assets/held_w11.png', gx: 7.5, gy: 12.0, rest: 0.15 },
+    w11: { src: 'assets/held_w11.png', gx: 16.0, gy: 7.5, rest: 0.0 },   // v1.4.18: 가로형 가시 피 건틀릿 — 주먹(오른쪽)이 피벗, 왼쪽은 팔꿈치 쪽 팔뚝 커프
     w12: { src: 'assets/held_w12.png', gx: 12.0, gy: 11.5, rest: -0.30 },
+  };
+  // v1.4.18 — 가시 피 건틀릿(w11) 양손 착용: 프레임별 '팔꿈치→주먹' 팔뚝 방향(rad, 0=+x, +는 아래쪽).
+  //   h = 앞손(hand) · b = 뒷손(hand2) · hx/hy·bx/by = 주먹 앵커 미세 보정(dots).
+  //   건틀릿은 팔뚝을 감싸므로 무기 블레이드 각도(hand[2]·sw.ang) 대신 그 프레임에 그려진 팔 방향을 따른다.
+  const W11_ARM = {
+    idle_0: { h: 1.47, b: 1.62, by: 5 }, idle_1: { h: 1.47, b: 1.62, by: 4 }, idle_2: { h: 1.47, b: 1.62, by: 4 }, idle_3: { h: 1.47, b: 1.62, by: 5 },
+    run_0: { h: -0.22, b: 1.80 }, run_1: { h: 0.55, b: 1.58 }, run_2: { h: 0.85, b: 1.57 }, run_3: { h: 0.75, b: 1.57 }, run_4: { h: 1.30, b: 1.57 }, run_5: { h: 0.46, b: 1.57 },
+    jump_0: { h: -0.64, b: 1.89 }, jump_1: { h: -1.00, b: 1.65 }, fall_0: { h: 0.79, b: 1.95 }, fall_1: { h: 0.79, b: 1.92 },
+    djump_0: { h: 1.20, b: 1.50 }, djump_1: { h: 0.56, b: 1.98 },
+    dash_0: { h: 2.95, b: 0.54 }, dash_1: { h: -2.95, b: 0.46 },
+    atk1_0: { h: 3.01, hx: 7, hy: 4, b: 1.90 }, atk1_1: { h: 0.40, hx: 13, hy: -5, b: -2.90, bx: 1, by: 1 },
+    atk2_0: { h: 2.42, hx: 6, hy: 4, b: -0.13, bx: 20, by: 0 }, atk2_1: { h: -0.57, hx: 4, hy: -1, b: 1.50 },
+    atk3_0: { h: -2.13, b: -1.90 }, atk3_1: { h: 1.55, b: 1.50 },
+    wake_0: { h: 0.10, b: 0.10 }, wake_1: { h: 1.50, b: 2.11 }, wake_2: { h: 1.47, b: 1.62, by: 5 },
+    bow_0: { h: 0.0, b: 0.0 }, bow_1: { h: 0.0, b: 0.0 },
   };
   // v0.9 weapon motion --------------------------------------------------------------------------
   // bow: two-frame draw / release (no rotation swing) · every melee weapon has its own eased arc per combo step.
@@ -8285,7 +8300,7 @@
   // (drawn in hero-local space so it stays glued to the hand anchor and mirrors with facing)
   // v1.4.0 — the trail evolves with the weapon tier: T2 silver-white afterglow + denser ghosts,
   //          T3 blood-moon/eclipse glow arc + accent-tinted ghosts + looser ember sparks.
-  function drawSwingTrail(wid, m, sw) {
+  function drawSwingTrail(wid, m, sw, fkey) {
     const W = HWPN[wid]; if (!W) return;
     const hist = P.swingHist; if (!hist || hist.length < 2) return;
     const tier = weaponTier(wid);
@@ -8293,7 +8308,8 @@
     const baseCol = spec.trail || [170, 240, 240], tipC = spec.tip || '#ffffff';
     const col = evoTrailMix(wid, tier, baseCol);
     const glow = EVO3_GLOW[wid] || [255, 84, 100];
-    const hx = m.hand[0], hy = m.hand[1], ax = m.ax, ay = m.ay;
+    const gk = wid === 'w11' ? (W11_ARM[fkey] || null) : null;      // v1.4.18 — 건틀릿은 보정된 주먹 앵커 기준으로 잔상 호를 그린다
+    const hx = m.hand[0] + ((gk && gk.hx) || 0), hy = m.hand[1] + ((gk && gk.hy) || 0), ax = m.ax, ay = m.ay;
     const px = (hx - ax) * DOT, py = (hy - ay) * DOT;
     const reach = WEAPON_REACH[wid] || 34;
     const gx = spec.grip ? spec.grip[0] : W.gx, gy = spec.grip ? spec.grip[1] : W.gy;
@@ -8364,13 +8380,26 @@
     ctx.translate(x, y);
     ctx.scale(dir, 1);
     // far-hand gear behind the body: second dagger (w1) or the iaido katana resting at the hip (w3 idle)
+    const gaunt = wid === 'w11' ? (W11_ARM[key] || null) : null;
     if (sheathed) drawHeldWeapon('w3', m.ax - 8, m.ay - 41, 2.72, m.ax, m.ay, opts);
     else if (wid === 'w1' && m.hand2) drawHeldWeapon('w1', m.hand2[0], m.hand2[1], m.hand2[2], m.ax, m.ay, opts);
     ctx.drawImage(tex, m.x, m.y, m.w, m.h, -m.ax * DOT, -m.ay * DOT, m.w * DOT, m.h * DOT);
     // v0.9 swing trail (ghosts + dot arc) sits between the body and the live blade
-    if (sw && sw.ang != null && opts.live && !sheathed && m.hand && wid !== 'w4') drawSwingTrail(wid, m, sw);
+    if (sw && sw.ang != null && opts.live && !sheathed && m.hand && wid !== 'w4') drawSwingTrail(wid, m, sw, key);
     // weapon in the leading gauntlet, gripped at the frame's hand anchor
-    if (!sheathed && m.hand) drawHeldWeapon(wid, m.hand[0], m.hand[1], m.hand[2], m.ax, m.ay, wopts);
+    if (!sheathed && wid === 'w11') {
+      // v1.4.18 — 가시 피 건틀릿 양손 착용: 갑주(몸) 위에 뒷손 → 앞손 순으로 덮어 양팔을 감싼다.
+      //   각도는 프레임별 팔뚝 방향(W11_ARM), 앞손은 공격 중 스윙 poke 만큼 앞으로 뻗는다.
+      if (m.hand2) {
+        const b2 = gaunt && gaunt.b != null ? gaunt.b : m.hand2[2];
+        drawHeldWeapon('w11', m.hand2[0] + ((gaunt && gaunt.bx) || 0), m.hand2[1] + ((gaunt && gaunt.by) || 0), b2, m.ax, m.ay, opts);
+      }
+      if (m.hand) {
+        const h1 = gaunt && gaunt.h != null ? gaunt.h : m.hand[2];
+        const go = Object.assign({}, opts, { ang: h1, poke: (sw && sw.poke) || 0 });
+        drawHeldWeapon('w11', m.hand[0] + ((gaunt && gaunt.hx) || 0), m.hand[1] + ((gaunt && gaunt.hy) || 0), h1, m.ax, m.ay, go);
+      }
+    } else if (!sheathed && m.hand) drawHeldWeapon(wid, m.hand[0], m.hand[1], m.hand[2], m.ax, m.ay, wopts);
     ctx.restore();
   }
 
@@ -9316,7 +9345,7 @@
         <div class="moon">🌒</div>
         <h1>블러드문: 월식의 성채</h1>
         <div class="en">BLOODMOON: CITADEL OF THE ECLIPSE</div>
-        <div class="ver">v1.4.17</div>
+        <div class="ver">v1.4.18</div>
       </div>
       <div class="title-tag">붉은 달이 뜬 밤, 모두가 같은 밤을 무한히 반복하는 성채.<br>무명의 회귀자가 되살아나 — 빌드를 깎아 월식의 군주를 찢어라.</div>
       <div class="btn-row" style="margin-top:1.4cqh">
@@ -10863,6 +10892,7 @@
     fxArc(sheet) { const A = FX_ARC[sheet], S = FXS[sheet]; return A && S ? { pcx: A.pcx, pcy: A.pcy, r: A.r, cw: S.cw, ch: S.ch } : null; }, 
     weaponReach(wid) { return WEAPON_REACH[wid] || 0; }, 
     hwpn() { return JSON.parse(JSON.stringify(HWPN)); },
+    w11Arm() { return JSON.parse(JSON.stringify(W11_ARM)); },   // v1.4.18 — 가시 피 건틀릿 프레임별 팔뚝 방향 테이블(QA)
     restAng(wid) { return REST_ANG[wid] != null ? REST_ANG[wid] : -0.45; },
     capeState() { return { a1: +P.capeA1.toFixed(3), a2: +P.capeA2.toFixed(3), v1: +P.capeV1.toFixed(3), v2: +P.capeV2.toFixed(3), bend: +(P.capeA2 - P.capeA1).toFixed(3), t1: +(P.capeT1 || 0).toFixed(3), t2: +(P.capeT2 || 0).toFixed(3) }; },
     capeSettle(sec) { const n = Math.max(1, Math.round((sec || 0.5) * 60)); for (let i = 0; i < n; i++) updateCape(1 / 60); return this.capeState(); },   // QA: advance only the cloth spring toward the pose the hero has now
