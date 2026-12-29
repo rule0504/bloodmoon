@@ -107,7 +107,7 @@
   };
   // hue-shifted variants built once at boot from the dot sheets above (keeps white cores white, just rotates hue)
   const FX_TINTS = {
-    fx_q_slash: { crimson: 170, rose: 145, violet: 78, ice: 12 },
+    fx_q_slash: { crimson: 170, rose: 145, violet: 78, ice: 12, teal: -18 },   // v1.4.20 — teal: w6 거대 대검 T1 Q(평타·스왑의 얼음-청록과 같은 179° 청록)
     fx_q_wave: { crimson: 170, rose: 145, violet: 78, ice: 12 },
     fx_q_flurry: { crimson: 170, rose: 145, violet: 78, ice: 12 },
     fx_swap_circle: { crimson: 130, teal: -42 },
@@ -1458,14 +1458,17 @@
         }
       }
     } else if (id === 'w8') {
-      // 청록 화염 채찍: T2 광역 청록 화염 호선 → T3 청록 화염 지면 폭발
-      addSheetFx(evoSheet('fx_whip_lash', tier, acc), P.x + dir * 52, gy - 28, { w: 150 * evoS(tier), dir, rot: 0, life: 0.26 });
-      if (t3) {
-        const px = P.x + dir * 66, box = { x: px - 26, y: G.room.floorY - 92, w: 52, h: 92 };
-        addStrike({ x: box.x, y: box.y, w: box.w, h: box.h, mult: 0.9, kb: 70, tag: 'atk', burn: 1, life: 0.1 });
-        fxOnBox(evoSheet('fx_boss_aoe', 3, acc), box, { dir: 1, rot: 0, life: 0.4 });
-        addParticles(px, G.room.floorY - 6, 14, ['#4de3d2', '#8ff5ea', '#ffffff'], { spMax: 190, up: 60, g: -30, lifeMax: 0.5 });
-      }
+      // v1.4.20 — 채찍 펼쳐짐: T2 은빛 / T3 월식 청록+은빛 이중 잔광은 drawWhipFx 가 그리고,
+      //   T3 막타는 펼쳐진 채찍 끝단에 '월식 폭발'을 연계한다 (끝단 스냅 순간 evoBurst).
+      if (t3) addTimer(0.10, () => {
+        if (P.dead) return;
+        const wl = P._whipLast;
+        if (!wl || wl.variant !== 2) return;
+        const inf = whipInk(whipGeom(2, wl.dir, wl.ox, wl.oy, wl.k));
+        evoBurst(inf.tipX, inf.tipY, 70, 0.9, acc, 'atk', { kb: 70, magic: true, sheet: 'fx_enemy_slam', strike: { burn: 1, heavy: true } });
+        addParticles(inf.tipX, inf.tipY, 14, evoPart(acc).concat(['#4de3d2', '#8ff5ea', '#ffffff']), { spMax: 220, up: 46, g: 70, lifeMax: 0.5, size: 2 });
+        shake(3.2, 0.14);
+      });
     } else if (id === 'w9') {
       // 용광로 파괴자: T2 광역 용광로 화염 충격 → T3 용암 균열 기둥 분출
       addSheetFx(evoSheet('fx_enemy_slam', tier, acc), P.x + dir * 50, gy - 6, { w: 112 * evoS(tier), h: 58, dir: 1, rot: 0, life: 0.28, anchored: true });
@@ -1606,6 +1609,7 @@
 
   // ---------------------------------------------------------- FX helpers
   let fxSeq = 0;
+  const DRAW_STAT = { heldW8: 0, whipHandle: 0, whipPass: 0 };   // v1.4.20 QA — w8 공격 중 말린 채찍 대신 손잡이만 그리는지 그리기 호출 계측
   function addFx(o) { o._id = ++fxSeq; G.fx.push(o); }
   // spawn a pixel-dot VFX sheet animation (frames from FXS)
   function addSheetFx(sheet, x, y, opts) {
@@ -3045,6 +3049,101 @@
     if (!m || !m.hand) return { x: 0, y: -24 };
     return { x: (m.hand[0] - m.ax) * DOT, y: (m.hand[1] - m.ay) * DOT };
   }
+  // ============================================================
+  //  v1.4.20 — w8 청록 화염 채찍 '펼쳐짐' (절차적 2px 픽셀 다마디 채찍)
+  //   손에 쥔 짧은 손잡이 끝(ox,oy)에서 목표 끝점까지 12~16마디가 S자 사인파를 타며
+  //   extend(쭉 뻗음) → snap(끝단 스파크 폭발) → retract(회수) 로 이어진다.
+  //   시안: work/murim-shots/bloodmoon_w8_whip_extend_preview.png
+  // ============================================================
+  const WHIP_HANDLE_LEN = 15;     // 손 앵커(hand) → 손잡이 끝(채찍 시작점) logical px
+  const WHIP_LIFE = 0.30;         // 채찍 한 번의 수명(초) — extend 36% · hold 54% · retract → 100%
+  const WHIP_VAR = [
+    // 0: 평타 1타 — 전방 수평 S파동 찌르기
+    { name: 'thrust', angA: 0.05, angB: 0.16, len: 76, amp: 13, cycles: 1.30, curl: 0.00, envPow: 0.78, flow: 8.5, burst: 1.00, handleAng: 0.16, segs: 14 },
+    // 1: 평타 2타 — 아래→위 대각 올려치기 파동
+    { name: 'rise',   angA: 0.34, angB: -0.54, len: 74, amp: 12, cycles: 1.12, curl: 0.42, envPow: 0.74, flow: 8.0, burst: 1.05, handleAng: -0.42, segs: 14 },
+    // 2: 평타 3타 — 더 긴 리치로 넓게 휘두르는 감아치기 + 끝단 청록 폭발
+    { name: 'sweep',  angA: 0.10, angB: -0.26, len: 100, amp: 18, cycles: 1.65, curl: -0.60, envPow: 0.72, flow: 7.5, burst: 1.38, handleAng: 0.28, segs: 16 },
+    // 3: Q 도입 1연 — 수평 S파동
+    { name: 'q0',     angA: 0.07, angB: 0.15, len: 92, amp: 14, cycles: 1.35, curl: 0.00, envPow: 0.78, flow: 8.8, burst: 1.08, handleAng: 0.16, segs: 15 },
+    // 4: Q 도입 2연 — 대각 상승 파동
+    { name: 'q1',     angA: 0.32, angB: -0.52, len: 92, amp: 13, cycles: 1.18, curl: 0.42, envPow: 0.74, flow: 8.2, burst: 1.12, handleAng: -0.42, segs: 15 },
+    // 5: 스왑 「화염 올가미」 — 끝단이 고리로 감기는 올가미 채찍
+    { name: 'lasso',  angA: 0.06, angB: -0.02, len: 84, amp: 9, cycles: 0.85, curl: 3.40, envPow: 0.85, flow: 7.8, burst: 0.95, handleAng: 0.12, segs: 16 },
+  ];
+  function whipGeom(variant, dir, ox, oy, scale) {
+    scale = scale == null ? 1 : scale;
+    const V = WHIP_VAR[variant] || WHIP_VAR[0];
+    return { variant: variant || 0, V, dir: dir < 0 ? -1 : 1, ox, oy, scale, len: V.len * scale, amp: V.amp * (0.78 + 0.22 * scale) };
+  }
+  // 채찍 중심선 샘플(월드 좌표) — u 는 0..1(신장 길이 정규화), uMax 는 현재 보이는 비율(fLen)
+  function whipCurve(g, uMax, tt, nSeg) {
+    const V = g.V, N = nSeg || 34, out = [];
+    let x = 0, y = 0;
+    const du = uMax / N, ds = g.len * du, ph = tt * V.flow;
+    for (let i = 0; i <= N; i++) {
+      const u = i * du;
+      // 축 각도: angA→angB 선형 + 끝단 curl(올가미/감아치기)
+      const curlRamp = u <= 0.66 ? 0 : Math.pow((u - 0.66) / 0.34, 1.55);
+      const th = V.angA + (V.angB - V.angA) * u + V.curl * curlRamp;
+      if (i > 0) { x += Math.cos(th) * ds; y += Math.sin(th) * ds; }
+      // S자 사인파(축에 수직) — 양 끝은 0 (손잡이에 붙고 끝점은 목표에 닿는다)
+      const env = Math.pow(Math.max(0, Math.sin(Math.PI * u)), V.envPow);
+      const wv = g.amp * env * (Math.sin(2 * Math.PI * V.cycles * u - ph) + 0.22 * Math.sin(4 * Math.PI * V.cycles * u - ph * 1.6 + 1.1));
+      const a0 = V.angA + (V.angB - V.angA) * u;
+      out.push({ x: g.ox + g.dir * (x - Math.sin(a0) * wv), y: g.oy + y + Math.cos(a0) * wv, u, th });
+    }
+    return out;
+  }
+  // 채찍 최대 신장 형상 + 끝단 스냅 폭발의 월드 잉크 박스 — 평타 히트박스 · Q 도입 · 스왑 판정이 모두 이 박스를 쓴다
+  function whipInk(g) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let k = 0; k < 4; k++) {
+      const pts = whipCurve(g, 1, k * 0.55, 40);
+      for (const p of pts) { if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x; if (p.y < y0) y0 = p.y; if (p.y > y1) y1 = p.y; }
+    }
+    const tp = whipCurve(g, 1, 0, 2)[2];
+    const sc = 0.78 + 0.22 * g.scale;
+    const pad = (5 + 2.6 * g.V.burst) * sc;                       // 코어 두께 + 불꽃 혀 여유
+    const br = (12 + 9 * g.V.burst) * sc + 3;                      // 끝단 스냅 스파크 반경 (drawWhipPass 의 방사 스파크 최대 반경과 일치)
+    x0 -= pad; x1 += pad; y0 -= pad; y1 += pad;
+    // 손잡이 ~ 손 앞쪽(몸 가까이)까지 포함
+    const backX = g.ox - g.dir * 22 * sc;
+    if (g.dir > 0) x0 = Math.min(x0, backX); else x1 = Math.max(x1, backX);
+    x0 = Math.min(x0, tp.x - br, g.ox - g.dir * 4); x1 = Math.max(x1, tp.x + br, g.ox + g.dir * 4);
+    y0 = Math.min(y0, tp.y - br * 0.9); y1 = Math.max(y1, tp.y + br * 0.9);
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0, tipX: tp.x, tipY: tp.y };
+  }
+  // 채찍 공격 중 손잡이 각도(무기 로컬, 0=+x 정면, +는 아래) — 휘두름 wind→follow 커브.
+  //   전투 포즈 프레임(atk1_0 → atk1_1 / atk2_0 → atk2_1)이 바뀌는 kHit 순간에 맞춰 빠르게 follow 각도로 스냅한다.
+  function whipHandleAngle(sw) {
+    if (!sw) return -0.50;
+    const rest = -0.50, k = sw.k == null ? 1 : sw.k, kHit = clamp(sw.kHit || 0.25, 0.10, 0.60);
+    if (k <= 0) return rest;
+    if (sw.kind === 'q') {
+      const a = WHIP_VAR[3].handleAng, b2 = WHIP_VAR[4].handleAng;
+      if (k < kHit) return lerp(rest, -1.25, easeInOutSine(k / kHit));
+      const snapEnd = Math.min(0.90, kHit + 0.16);
+      if (k < snapEnd) return lerp(-1.25, a, 1 - Math.pow(1 - (k - kHit) / (snapEnd - kHit), 3));
+      return lerp(a, b2, easeInOutSine(clamp((k - 0.46) / 0.26, 0, 1)));     // 2연은 위로 추켜올린 각도
+    }
+    let wind = -1.25, follow = WHIP_VAR[0].handleAng;
+    if (sw.kind === 'atk') {
+      const s = (sw.step || 0) % 3;
+      wind = [-1.35, 0.85, -1.60][s]; follow = [WHIP_VAR[0].handleAng, WHIP_VAR[1].handleAng, WHIP_VAR[2].handleAng][s];
+    } else if (sw.kind === 'swap') { wind = -1.25; follow = WHIP_VAR[5].handleAng; }
+    if (k < kHit) return lerp(rest, wind, easeInOutSine(k / kHit));
+    const snapEnd = Math.min(0.985, kHit + 0.08);                            // 빠른 스냅 — 채찍 줄기 시작점과 손잡이 끝이 곧바로 만난다
+    if (k < snapEnd) return lerp(wind, follow, 1 - Math.pow(1 - (k - kHit) / (snapEnd - kHit), 3));
+    const t = clamp((k - snapEnd) / Math.max(0.01, 1 - snapEnd), 0, 1);
+    return lerp(follow, rest, easeOutCubic(clamp(t / 0.85, 0, 1)));
+  }
+  // 현재 전투 포즈 프레임의 손 앵커를 월드 좌표로 (Q 도입·스왑처럼 tryAttack 밖에서 채찍을 뿌릴 때)
+  function heroHandWorld(key) {
+    const m = hsFrame(key);
+    if (!m || !m.hand) return { x: P.x + P.dir * 16.5, y: P.y - 27 };
+    return { x: P.x + P.dir * (m.hand[0] - m.ax) * DOT, y: P.y + (m.hand[1] - m.ay) * DOT };
+  }
   // pure geometry plan for the attack effect(s) of a weapon / combo step (shared by the spawner and the QA hooks)
   function atkFxPlan(wid, step, dir, px, py) {
     const arr = SWING[wid] || []; const spec = arr[step % arr.length];
@@ -3091,7 +3190,8 @@
       const q = 1 - Math.cbrt(1 - frac);              // inverse of the snap's cubic ease-out
       const tContact = (kHit + q * snap) * anim.dur;  // seconds after the attack input
       const delay = Math.max(0, tContact - 0.05);     // hit timer fires on the 3rd 60 Hz frame (0.05 s)
-      const shock = wid === 'w2' ? 'fx_enemy_slam' : wid === 'w9' ? 'fx_enemy_slam_gold' : wid === 'w6' ? 'fx_enemy_slam' : 'fx_enemy_slam_teal';
+      // v1.4.20 — w6 3타 지면 충격파도 T1은 얼음-청록(fx_enemy_slam_teal)으로 (예계만 기본 붉은 fx_enemy_slam → 평타 3타만 혼자 빨개 보이던 것 제거)
+      const shock = wid === 'w2' ? 'fx_enemy_slam' : wid === 'w9' ? 'fx_enemy_slam_gold' : wid === 'w6' ? 'fx_enemy_slam_teal' : 'fx_enemy_slam_teal';
       const sw = wid === 'w2' ? 114 : wid === 'w6' ? 132 : wid === 'w9' ? 112 : 96;
       const ix = hand.x + dir * reach * Math.cos(contactAng);
       // v1.1.0: 지면 균열·충격파는 칼끝이 땅을 찍는 순간의 월드 좌표에 못 박는다 (런지 전진분까지 반영, follow 없음 — 캐릭터를 따라오지 않는다)
@@ -3114,13 +3214,12 @@
       ops.push({ kind: 'iaido', sheet: 'fx_slash_red', x: hand.x + dir * Math.cos(tilt) * dist, y: hand.y + Math.sin(tilt) * dist,
         w: dw, h: dh, rot: rotOf(tilt), flipY: flipOf(false), dir: sdir, life: clamp(snap * anim.dur * 2.0, 0.10, 0.15), delay: 0, pivot: { x: hand.x, y: hand.y }, angle: tilt });
     } else if (kind === 'whip') {
-      // w8 청록 화염 채찍: the dot lash curls out from the hand toward facing. step 1 (odd) curls upward (flipY)
-      const S = FXS.fx_whip_lash;
-      const w = reach * 2.35, h = w * S.ch / S.cw;
-      const tilt = clamp(follow * 0.16, -0.35, 0.35);
-      const ox = dir * Math.cos(tilt) * (w * 0.34), oy = Math.sin(tilt) * (w * 0.34);
-      ops.push({ kind: 'whip', sheet: 'fx_whip_lash', x: hand.x + ox, y: hand.y - 4 + oy, w, h, rot: rotOf(tilt), flipY: flipOf(step % 2 === 1), dir: sdir,
-        life: clamp(snap * anim.dur * 2.3, 0.15, 0.24), delay: 0, pivot: { x: hand.x, y: hand.y } });
+      // v1.4.20 — w8 청록 화염 채찍 '펼쳐짐': 손잡이 끝에서 목표 끝점까지 S자 사인파 다마디 채찍 (절차적 2px 도트 · 구 반달 시트 폐기)
+      const vi = step % 3, V = WHIP_VAR[vi];
+      const ox = hand.x + dir * Math.cos(V.handleAng) * WHIP_HANDLE_LEN;
+      const oy = hand.y + Math.sin(V.handleAng) * WHIP_HANDLE_LEN;
+      ops.push({ kind: 'whip', variant: vi, dir, ox, oy, scale: 1, handleAng: V.handleAng,
+        life: WHIP_LIFE, delay: 0, pivot: { x: hand.x, y: hand.y } });
     } else if (kind === 'punch' || kind === 'upper') {
       // w11 가시 피 건틀릿: crimson knuckle impact star right on the fist; the uppercut spins the flurry star upward
       const sheet = kind === 'upper' ? 'fx_q_flurry_crimson' : 'fx_hit_crimson';
@@ -3143,6 +3242,14 @@
     const layers = evo ? [1, fin ? 1.09 : 1.05] : [1];   // weaponAtkFx 의 이중 잔광 레이어(1.05 · 막타 1.09)까지 포함
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const o of plan.ops) {
+      if (o.kind === 'whip') {
+        // v1.4.20 — 펼쳐진 채찍 끝단(+ 끝단 스냅 폭발)이 곧 평타 판정 외곽선
+        for (const lk of layers) {
+          const r = whipInk(whipGeom(o.variant, o.dir != null ? o.dir : dir, o.ox, o.oy, (o.scale || 1) * k * lk));
+          if (r.x < x0) x0 = r.x; if (r.y < y0) y0 = r.y; if (r.x + r.w > x1) x1 = r.x + r.w; if (r.y + r.h > y1) y1 = r.y + r.h;
+        }
+        continue;
+      }
       const sheet = evo ? evoSheet(o.sheet, t, acc) : o.sheet;
       for (const lk of layers) {
         const r = fxInkRectWorld({ sheet, x: o.x, y: o.y, w: o.w * k * lk, h: (o.h || 0) * k * lk, dir: o.dir != null ? o.dir : dir, rot: o.rot || 0, flipY: !!o.flipY });
@@ -3165,6 +3272,7 @@
     const evo = tier >= 2, fin = finisher && evo;
     const k = fin ? evoS(tier) : (evo ? evoHitS(tier) : 1);
     for (const o of plan.ops) {
+      if (o.kind === 'whip') { spawnWhipFx(o, tier, k, acc, fin); continue; }   // v1.4.20 — 절차적 채찍 펼쳐짐(T2/T3 이중 잔광은 drawWhipFx 가)
       const sheet = evo ? evoSheet(o.sheet, tier, acc) : o.sheet;
       const dw = o.w * k, dh = (o.h || 0) * k;
       addSheetFx(sheet, o.x, o.y, { w: dw, h: dh, dir: o.dir != null ? o.dir : P.dir, rot: o.rot, flipY: o.flipY, life: o.life, delay: o.delay || 0, anchored: !!o.anchored });
@@ -3174,6 +3282,21 @@
         addSheetFx(sheet, o.x, o.y, { w: dw * lk, h: dh * lk, dir: o.dir != null ? o.dir : P.dir, rot: o.rot, flipY: o.flipY, life: o.life * (fin ? 1.05 : 1.0), delay: (o.delay || 0) + 0.045, alpha: la, anchored: !!o.anchored });
       }
     }
+  }
+  // v1.4.20 — w8 채찍 펼쳐짐 FX 등록 + 끝단 도달 순간 스냅 스파크 파티클. 펼쳐진 채찍의 잉크 박스를 돌려준다.
+  function spawnWhipFx(o, tier, k, acc, fin) {
+    const scale = (o.scale || 1) * k;
+    const inf = whipInk(whipGeom(o.variant, o.dir, o.ox, o.oy, scale));
+    P._whipLast = { variant: o.variant, dir: o.dir, ox: o.ox, oy: o.oy, k: scale, tipX: inf.tipX, tipY: inf.tipY, fin: !!fin };
+    const life = o.life || WHIP_LIFE, V = WHIP_VAR[o.variant] || WHIP_VAR[0];
+    addFx({ type: 'whip', variant: o.variant, dir: o.dir, ox: o.ox, oy: o.oy, k: scale, tier: tier || 1, life, delay: o.delay || 0, tipX: inf.tipX, tipY: inf.tipY });
+    addTimer(life * 0.36, () => {
+      if (!G.room) return;
+      const pal = tier === 2 ? ST_SILVER_PAL : (tier >= 3 ? ST_ECLIPSE_PAL : ST_SOUL_PAL);
+      addParticles(inf.tipX, inf.tipY, Math.round(8 + 5 * V.burst), [pal.hi, pal.tip, pal.mid, '#ffffff'], { spMax: 150 + 60 * V.burst, up: 28, g: 150, lifeMin: 0.12, lifeMax: 0.34, size: 2 });
+      if (tier >= 3 || V.burst > 1.2) shake(1.6 + V.burst * 0.8, 0.09);
+    });
+    return inf;
   }
   // v1.4.9 — 활 풀차지 도달 1회 연출: 화살촉 실좌표의 날카로운 십자 별빛 + 가는 빛살 + 맑은 금속 차징 완료음
   //   (fx_enemy_hit/fx_djump 큰 시트와 둥근 오라 폐기 — 샷과 같은 자리·같은 톤)
@@ -3452,8 +3575,11 @@
       addSheetFx(qTier >= 2 ? evoSheet('fx_q_wave', qTier, qAcc) : 'fx_q_wave_rose', P.x + dir * 40, P.y - 22, { w: 70 * qK, dir, rot: mTilt(dir, 0.04), life: 0.5, alpha: 0.55 });
       addTimer(0.55, () => { if (!P.dead && P.riposteT > 0) { P.riposteT = 0; riposteTrigger(true); } });
     } else if (w.id === 'w6') {
-      // Q 「단두대 참수 강타」 — 거대 수직 내려찍기 + 붉은 충격파
-      // v1.4.2 진화: T1 붉은 파동 → T2 이중 은빛 충격파 → T3 거대 혈월 수직 참수 + 대지 균열
+      // Q 「단두대 참수 강타」 — 거대 수직 내려찍기 + 강철빛 충격파
+      // v1.4.2 진화: T2 이중 은빛 충격파 → T3 거대 혈월 수직 참수 + 대지 균열
+      // v1.4.20 — T1 색감 통일: 혼자 빨갔던 T1(구 붉은 초승달 · 기본 붉은 슬램)을
+      //   평타(fx_slash_scythe_ice)·스왑(같은 ice/teal)과 어울리는 얼음-청록(fx_q_slash_teal 197→179° · fx_enemy_slam_teal)으로 바꿔
+      //   T1 얼음-청록 → T2 은빛 이중 → T3 혈월 진홍의 자연스러운 진화 단계로 연결한다.
       P.attackAnimT = 0.5; P.attackAnimMax = 0.5; P.attackHitK = 0.55; P.attackKind = 'q';
       P.vx = 0;
       addTimer(0.22, () => {
@@ -3462,9 +3588,9 @@
         const bw = 120 * qRange * qK;
         const bx = { x: dir > 0 ? P.x + 6 : P.x - 6 - bw, y: gy - 116 * qK, w: bw, h: 112 * qK };
         addStrike({ x: bx.x, y: bx.y, w: bx.w, h: bx.h, mult: 2.7, kb: 230, tag: 'q', heavy: true, life: 0.14 });
-        fxOnBox(evoOr('fx_q_slash_crimson', 'fx_q_slash', qTier, qAcc), bx, { dir, rot: mTilt(dir, 0.02), life: 0.42 });
+        fxOnBox(evoOr('fx_q_slash_teal', 'fx_q_slash', qTier, qAcc), bx, { dir, rot: mTilt(dir, 0.02), life: 0.42 });
         const sb = { x: bx.x + bx.w / 2 - 74 * qK, y: gy - 46, w: 148 * qK, h: 50 };
-        fxOnBox(evoSheet('fx_enemy_slam', qTier, qAcc), sb, { dir: 1, rot: 0, life: 0.36 });
+        fxOnBox(evoOr('fx_enemy_slam_teal', 'fx_enemy_slam', qTier, qAcc), sb, { dir: 1, rot: 0, life: 0.36 });
         if (qTier >= 2) {
           // 이중 충격파 — 반 박자 늦게 은빛/혈월 충격파가 한 번 더 퍼진다
           addStrike({ x: sb.x, y: gy - 56, w: sb.w, h: 56, mult: 1.25, kb: 170, tag: 'q', heavy: true, life: 0.12, delay: 0.09 });
@@ -3474,11 +3600,13 @@
           // 대지 균열 — 좌우로 갈라지는 혈월 균열
           for (const s of [-1, 1]) {
             const gx2 = bx.x + bx.w / 2 + s * 74;
-            addSheetFx(evoSheet('fx_enemy_slam', 3, qAcc), gx2, gy - 6, { w: 104, h: 48, dir: 1, rot: 0, life: 0.34, delay: 0.05, anchored: true });
+            addSheetFx(evoSheet('fx_enemy_slam', 3, qAcc), gx2, gy - 6, { w: 118, h: 52, dir: 1, rot: 0, life: 0.34, delay: 0.05, anchored: true });
           }
           addStrike({ x: bx.x + bx.w / 2 - 105, y: gy - 34, w: 210, h: 38, mult: 1.1, kb: 120, tag: 'q', heavy: true, life: 0.1, delay: 0.05 });
         }
-        addParticles(bx.x + bx.w / 2, gy - 10, 18, ['#ff7a7a', '#ffb4a0', '#ffffff', '#5d6a72'], { spMax: 230, up: 50, g: 520, lifeMax: 0.55, size: 2 });
+        // v1.4.20 — 파티클도 티어 색감 통일: T1 얼음-강철·청록 / T2 은빛 / T3 혈월 진홍
+        const qPart = qTier >= 3 ? ['#ff6a72', '#ffb4a0', '#ffffff', '#5d6a72'] : qTier === 2 ? ['#eaf4ff', '#ffffff', '#b8d4f0', '#6f88a4'] : ['#cfe8ff', '#9ff0ea', '#ffffff', '#5d7f8c'];
+        addParticles(bx.x + bx.w / 2, gy - 10, 18, qPart, { spMax: 230, up: 50, g: 520, lifeMax: 0.55, size: 2 });
         shake(7, 0.32); sfx('boom'); P.lungeT = 0.06; P.lungeV = dir * 120;
       });
     } else if (w.id === 'w7') {
@@ -3521,15 +3649,16 @@
       //   회오리가 끝난 바닥에 3초간 청록 도깨비불 장판(지속 화상 스택 + 이동속도 둔화)을 남긴다
       // v1.4.19 진화: T2 회오리 확대·흡인 강화 + 도깨비불 +1 · T3 월식 청록 폭발 + 도깨비불 +2
       const gy8 = G.room.floorY;
-      // ① 도입부 — 채찍 휘두르기 2연
-      for (let i = 0; i < 2; i++) addTimer(0.02 + i * 0.15, () => {
+      // ① 도입부 — v1.4.20 채찍 펼쳐짐 2연 (수평 S파동 → 대각 상승 파동, 같은 펼쳐짐 궤적)
+      for (let i = 0; i < 2; i++) addTimer(0.085 + i * 0.15, () => {
         if (P.dead) return;
-        const d0 = P.dir;
-        const bw = 112 * qRange * qK;
-        const bx = { x: d0 > 0 ? P.x + 8 : P.x - 8 - bw, y: P.y - 56 + (i - 0.5) * 8, w: bw, h: 46 };
-        addStrike({ x: bx.x, y: bx.y, w: bx.w, h: bx.h, mult: 0.85, kb: 40, tag: 'q', burn: 1, life: 0.1 });
-        addSheetFx(evoSheet('fx_whip_lash', qTier, qAcc), bx.x + bx.w / 2, bx.y + bx.h / 2 - 4, { w: bx.w * 1.75, dir: d0, rot: 0, flipY: i === 1, life: 0.24 });
-        addParticles(bx.x + bx.w * 0.6, bx.y + bx.h / 2, 8, ['#4de3d2', '#8ff5ea', '#dffcff', '#ffffff'], { spMax: 160, vx: d0 * 60, up: 18, g: -40, lifeMax: 0.4 });
+        const d0 = P.dir, tk = qRange * qK;
+        const hw = heroHandWorld('atk1_1');
+        const V = WHIP_VAR[3 + i];
+        const ox = hw.x + d0 * Math.cos(V.handleAng) * WHIP_HANDLE_LEN;
+        const oy = hw.y + Math.sin(V.handleAng) * WHIP_HANDLE_LEN;
+        const inf = spawnWhipFx({ variant: 3 + i, dir: d0, ox, oy, scale: tk, life: WHIP_LIFE }, qTier, 1, qAcc, false);
+        addStrike({ x: inf.x, y: inf.y, w: inf.w, h: inf.h, mult: 0.85, kb: 40, tag: 'q', burn: 1, life: 0.1 });
         sfx('slash', w.id);
       });
       // ② 영혼 불꽃 소용돌이 — 전방 바닥에 회오리 생성 (T2/T3 확대·흡인 강화)
@@ -3838,7 +3967,9 @@
         addStrike({ x: sb.x, y: sb.y, w: sb.w, h: sb.h, mult: 1.75 * swapMultBonus, kb: 190, tag: 'swap', heavy: true, stun: 0.4, delay: dl, life: 0.12, follow: false });
         fxOnBox(sTier >= 2 ? evoSheet('fx_slash_scythe', sTier, sAcc) : 'fx_slash_scythe_ice', sb, { dir: sgn * dir, rot: mTilt(sgn * dir, 0.06), life: 0.32, delay: dl });
       }
-      addParticles(P.x + dir * 60, P.y - 26, 12, sTier >= 2 ? evoPart(sAcc).concat(['#8fb4c9']) : ['#cfe8ff', '#ffffff', '#8fb4c9'], { spMax: 190, vx: dir * 70, lifeMax: 0.42 });
+      // v1.4.20 — 파티클 색감도 티어 통일: T1 얼음-강철·청록 / T2 은빛 / T3 혈월 진홍
+      const swPart = sTier >= 3 ? evoPart(sAcc).concat(['#8fb4c9']) : sTier === 2 ? ['#eaf4ff', '#ffffff', '#b8d4f0', '#8fb4c9'] : ['#cfe8ff', '#9ff0ea', '#ffffff', '#8fb4c9'];
+      addParticles(P.x + dir * 60, P.y - 26, 12, swPart, { spMax: 190, vx: dir * 70, lifeMax: 0.42 });
       shake(4, 0.18); sfx('slash', w.id);
     } else if (w.id === 'w7') {
       // 스왑 「선풍 창술」 — 창을 사방으로 크게 휘둘러 3회 / v1.4.2: T2 4회 · T3 5회 + 끌어당김
@@ -3858,24 +3989,30 @@
       for (let i = 0; i < spins; i++) addTimer(i * 0.15 + 0.05, () => sfx('slash', w.id));
       shake(3, 0.14);
     } else if (w.id === 'w8') {
-      // 스왑 「화염 올가미」 — 불꽃 채찍으로 적을 휘감아 끌어당기고 태운다 / v1.4.2 T3: 끌어온 뒤 광역 화상 폭발
-      const bw = 104 * sK;
-      const sb = { x: dir > 0 ? P.x + 4 : P.x - 4 - bw, y: P.y - 54, w: bw, h: 54 };
-      addStrike({ x: sb.x, y: sb.y, w: sb.w, h: sb.h, mult: 1.5 * swapMultBonus, kb: 30, tag: 'swap', burn: 2, stun: 0.8, life: 0.12,
-        onHit: (e) => {
-          if (!e.isBoss) { e.vx = (P.x + dir * 40 - e.x) * 5.0; e.stun = Math.max(e.stun, 0.8); }
-          addSheetFx(sTier >= 2 ? evoSheet('fx_swap_circle', sTier, sAcc) : 'fx_swap_circle_teal', e.x, e.y - e.h * 0.5, { w: 62 * sK, life: 0.3 });
-          addParticles(e.x, e.y - e.h * 0.5, 12, ['#4de3d2', '#8ff5ea', '#ffffff'], { spMax: 170, up: 30, g: -30, lifeMax: 0.45 });
-          addText(e.x, e.y - e.h - 12, '화염 올가미!', '#8ff5ea', 10);
-          if (sTier >= 3) addTimer(0.25, () => {
-            if (P.dead || !e || e.dead) return;
-            const ex = e.x, ey = e.y - e.h * 0.5;
-            evoBurst(ex, ey, 104, 0.95 * swapMultBonus, 'eclipse', 'swap', { kb: 70, sheet: 'fx_boss_aoe', magic: true, strike: { burn: 2, heavy: true } });
-            shake(4, 0.18); sfx('boom');
-          });
-        } });
-      addSheetFx(evoSheet('fx_whip_lash', sTier, sAcc), sb.x + sb.w / 2, sb.y + sb.h / 2 - 2, { w: sb.w * 1.9, dir, rot: 0, life: 0.26 });
-      sfx('slash', w.id);
+      // 스왑 「화염 올가미」 — v1.4.20 채찍이 끝단 고리(올가미)로 펼쳐져 적을 휘감아 끌어당기고 태운다 / v1.4.2 T3: 끌어온 뒤 광역 화상 폭발
+      //   평타와 같은 펼쳐짐 궤적(0.055초 뒤 전투 포즈 손 앵커 · 손잡이 각도가 자리 잡은 순간)에서 뿌린다
+      addTimer(0.055, () => {
+        if (P.dead) return;
+        const d0 = dir, hw = heroHandWorld('atk1_1');
+        const V = WHIP_VAR[5];
+        const ox = hw.x + d0 * Math.cos(V.handleAng) * WHIP_HANDLE_LEN;
+        const oy = hw.y + Math.sin(V.handleAng) * WHIP_HANDLE_LEN;
+        const inf = spawnWhipFx({ variant: 5, dir: d0, ox, oy, scale: sK, life: WHIP_LIFE }, sTier, 1, sAcc, false);
+        addStrike({ x: inf.x, y: inf.y, w: inf.w, h: inf.h, mult: 1.5 * swapMultBonus, kb: 30, tag: 'swap', burn: 2, stun: 0.8, life: 0.12,
+          onHit: (e) => {
+            if (!e.isBoss) { e.vx = (P.x + d0 * 40 - e.x) * 5.0; e.stun = Math.max(e.stun, 0.8); }
+            addSheetFx(sTier >= 2 ? evoSheet('fx_swap_circle', sTier, sAcc) : 'fx_swap_circle_teal', e.x, e.y - e.h * 0.5, { w: 62 * sK, life: 0.3 });
+            addParticles(e.x, e.y - e.h * 0.5, 12, ['#4de3d2', '#8ff5ea', '#ffffff'], { spMax: 170, up: 30, g: -30, lifeMax: 0.45 });
+            addText(e.x, e.y - e.h - 12, '화염 올가미!', '#8ff5ea', 10);
+            if (sTier >= 3) addTimer(0.25, () => {
+              if (P.dead || !e || e.dead) return;
+              const ex = e.x, ey = e.y - e.h * 0.5;
+              evoBurst(ex, ey, 104, 0.95 * swapMultBonus, 'eclipse', 'swap', { kb: 70, sheet: 'fx_boss_aoe', magic: true, strike: { burn: 2, heavy: true } });
+              shake(4, 0.18); sfx('boom');
+            });
+          } });
+        sfx('slash', w.id);
+      });
     } else if (w.id === 'w9') {
       // 스왑 「회전 망치 폭풍」 — 제자리 회전 4회 강타 + 불꽃 / v1.4.2 T3: 회전 시 화염 파동 3발 사출
       P.invuln = Math.max(P.invuln, 0.24);
@@ -8539,6 +8676,7 @@
   // opts: ang (swing angle override) · poke (thrust px along facing) · grip ([gx,gy] override) · tint/ghost (silhouette colour)
   function drawHeldWeapon(w, hx, hy, ang, ax, ay, opts) {
     const W = HWPN[w]; if (!W) return;
+    if (w === 'w8') DRAW_STAT.heldW8++;
     opts = opts || {};
     const tier = weaponTier(w);                               // v1.4.0 등급 → 외형 진화 티어 (T1/T2/T3)
     const src = weaponEvoHeldSrc(w, tier);
@@ -8688,6 +8826,10 @@
     const sw = opts.sw || null;
     const wopts = Object.assign({}, opts);
     if (sw && sw.ang != null) { wopts.ang = sw.ang; wopts.poke = sw.poke || 0; wopts.grip = sw.spec && sw.spec.grip; }
+    // v1.4.20 — w8 청록 화염 채찍: 평타(공격 중)·Q 도입부 휘두르기·스왑 화염 올가미 동안에는
+    //   돌돌 말린 held_w8 대신 짧은 '손잡이'만 쥐고, 손잡이 끝에서 펼쳐지는 채찍 줄기(drawWhipFx)가 이어진다.
+    const whipAtk = wid === 'w8' && (sw ? (sw.kind === 'atk' || sw.kind === 'q' || sw.kind === 'swap')
+      : (P.attackAnimT > 0 && (P.attackKind === 'atk' || P.attackKind === 'q' || P.attackKind === 'swap')));
     ctx.save();
     ctx.globalAlpha = ctx.globalAlpha * alpha;
     ctx.translate(x, y);
@@ -8697,8 +8839,8 @@
     if (sheathed) drawHeldWeapon('w3', m.ax - 8, m.ay - 41, 2.72, m.ax, m.ay, opts);
     else if (wid === 'w1' && m.hand2) drawHeldWeapon('w1', m.hand2[0], m.hand2[1], m.hand2[2], m.ax, m.ay, opts);
     ctx.drawImage(tex, m.x, m.y, m.w, m.h, -m.ax * DOT, -m.ay * DOT, m.w * DOT, m.h * DOT);
-    // v0.9 swing trail (ghosts + dot arc) sits between the body and the live blade
-    if (sw && sw.ang != null && opts.live && !sheathed && m.hand && wid !== 'w4') drawSwingTrail(wid, m, sw, key);
+    // v0.9 swing trail (ghosts + dot arc) sits between the body and the live blade (채찍 펼쳐짐 중에는 잔상 호 대신 절차적 채찍 FX 가 그린다)
+    if (sw && sw.ang != null && opts.live && !sheathed && m.hand && wid !== 'w4' && !whipAtk) drawSwingTrail(wid, m, sw, key);
     // weapon in the leading gauntlet, gripped at the frame's hand anchor
     if (!sheathed && wid === 'w11') {
       // v1.4.18 — 가시 피 건틀릿 양손 착용: 갑주(몸) 위에 뒷손 → 앞손 순으로 덮어 양팔을 감싼다.
@@ -8712,7 +8854,42 @@
         const go = Object.assign({}, opts, { ang: h1, poke: (sw && sw.poke) || 0 });
         drawHeldWeapon('w11', m.hand[0] + ((gaunt && gaunt.hx) || 0), m.hand[1] + ((gaunt && gaunt.hy) || 0), h1, m.ax, m.ay, go);
       }
-    } else if (!sheathed && m.hand) drawHeldWeapon(wid, m.hand[0], m.hand[1], m.hand[2], m.ax, m.ay, wopts);
+    } else if (!sheathed && m.hand) {
+      if (whipAtk) {
+        // v1.4.20 — 짧은 채찍 손잡이만 (끝 = drawWhipFx 의 origin)
+        const hAng = sw && sw.ang != null ? whipHandleAngle(sw) : WHIP_VAR[0].handleAng;
+        drawWhipHandle(m.hand[0], m.hand[1], hAng, m.ax, m.ay, weaponTier('w8'), { tint: tint || wopts.tint || wopts.ghost });
+      } else drawHeldWeapon(wid, m.hand[0], m.hand[1], m.hand[2], m.ax, m.ay, wopts);
+    }
+    ctx.restore();
+  }
+
+  // v1.4.20 — w8 청록 화염 채찍 '손잡이': 공격 중 말린 채찍(held_w8) 대신 손에 쥔 짧은 손잡이만 그린다.
+  //   손 앵커(hand)에서 무기 각도(+x)로 WHIP_HANDLE_LEN(15 logical px) 만큼 뻗어 끝이 drawWhipFx 의 origin 과 정확히 만난다.
+  //   1.5px 도트 셀(주인공 1도트 = 0.75px × 2)로 그린다. tint 가 있으면 잔상 실루엣.
+  function drawWhipHandle(hx, hy, ang, ax, ay, tier, opts) {
+    DRAW_STAT.whipHandle++;
+    opts = opts || {};
+    const tint = opts.tint || opts.ghost || null;
+    const pal = tier === 2 ? ST_SILVER_PAL : (tier >= 3 ? ST_ECLIPSE_PAL : ST_SOUL_PAL);
+    ctx.save();
+    ctx.translate((hx - ax) * DOT, (hy - ay) * DOT);
+    ctx.rotate(ang);
+    const C = 1.5;                                   // 도트 셀(2 다트)
+    if (tint) { ctx.fillStyle = tint; ctx.fillRect(-3 * C, -1.5 * C, 13 * C, 3 * C); ctx.restore(); return; }
+    // ① 어두운 외곽 테두리 → ② 가죽 그립(뒤 3..4 셀) + 감은 띠 → ③ 강철 가드 → ④ 불꽃 소켓 → ⑤ 끝단 불꽃 코어
+    ctx.fillStyle = '#15111a'; ctx.fillRect(-3 * C, -1.5 * C, 13 * C, 3 * C);
+    ctx.fillStyle = '#3a2c33'; ctx.fillRect(-3 * C, -1 * C, 7 * C, 2 * C);
+    ctx.fillStyle = '#6a4a48'; for (let i = 0; i < 3; i++) ctx.fillRect((-2 + i * 2) * C, -1 * C, C, 2 * C);
+    ctx.fillStyle = '#7d8b92'; ctx.fillRect(4 * C, -1.5 * C, C, 3 * C);
+    ctx.fillStyle = '#c9d7dc'; ctx.fillRect(4 * C, -1.5 * C, C, C);
+    ctx.fillStyle = pal.deep; ctx.fillRect(5 * C, -1.5 * C, 5 * C, 3 * C);
+    ctx.fillStyle = pal.mid; ctx.fillRect(5 * C, -1 * C, 5 * C, 2 * C);
+    ctx.fillStyle = pal.hi; ctx.fillRect(6 * C, -0.5 * C, 4 * C, C);
+    const pul = 0.72 + 0.28 * Math.sin(G.time * 13 + 0.7);
+    ctx.globalAlpha = pul; ctx.fillStyle = pal.tip; ctx.fillRect(8.5 * C, -0.5 * C, 1.5 * C, C);   // 끝(10셀 = 15px) = 채찍 시작점
+    ctx.globalAlpha = 1;
+    if (tier >= 3) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.30 + 0.14 * Math.sin(G.time * 8); ctx.fillStyle = pal.hi; ctx.fillRect(5 * C - 1, -2 * C - 1, 5 * C + 2, 4 * C + 2); ctx.restore(); }
     ctx.restore();
   }
 
@@ -9096,6 +9273,116 @@
   // sheet fx flagged `under` (dash ground wind/dust) are drawn just beneath the hero so the rush pose stays readable
   function drawUnderFx() {
     for (const f of G.fx) if (f.type === 'sheet' && f.under) drawSheetFx(f);
+  }
+
+  // ============================================================
+  //  v1.4.20 — w8 청록 화염 채찍 '펼쳐짐' 렌더 (2px 픽셀 격자 · 절차적)
+  //   extend(0~36%) → hold/snap(36~54%, 끝단 스파크 폭발) → retract(54~100%, 회수)
+  //   T1 청록 불꽃(ST_SOUL_PAL) · T2 은빛(ST_SILVER_PAL) · T3 월식 청록 + 은빛 2중 잔광(에코 패스)
+  // ============================================================
+  function drawWhipFx(f) {
+    const tt = (f.t || 0) - (f.delay || 0);
+    if (tt < 0) return;
+    const tier = f.tier || 1;
+    const pal = tier === 2 ? ST_SILVER_PAL : (tier >= 3 ? ST_ECLIPSE_PAL : ST_SOUL_PAL);
+    if (tier >= 2) {
+      // T2 은빛 · T3 월식 청록 + 은빛 2중 잔광 — 반 박자 늦게 크게 퍼지는 에코를 먼저(뒤에) 깔고 청록 본체를 위에 그린다
+      const echoPal = tier >= 3 ? ST_SILVER_PAL : { deep: '#6d86a4', low: '#aec8e6', mid: '#d6e9ff', hi: '#f4faff', tip: '#ffffff', core: '#ffffff' };
+      drawWhipPass(f, tt - 0.045, echoPal, tier >= 3 ? 1.085 : 1.05, tier >= 3 ? 0.55 : 0.46, true);
+    }
+    drawWhipPass(f, tt, pal, 1, 1, false);
+  }
+  function drawWhipPass(f, tt, pal, scaleMul, alphaK, isEcho) {
+    const life = f.life || WHIP_LIFE;
+    if (tt < 0 || tt >= life) return;
+    DRAW_STAT.whipPass++;
+    const extT = life * 0.36, retT = life * 0.54;
+    let fLen;
+    if (tt < extT) fLen = easeOutCubic(tt / extT);
+    else if (tt < retT) fLen = 1;
+    else fLen = 1 - easeInOutCubic(clamp((tt - retT) / (life - retT), 0, 1)) * 0.96;
+    fLen = clamp(fLen, 0.04, 1);
+    const retK = tt > retT ? clamp((tt - retT) / (life - retT), 0, 1) : 0;
+    const fade = (1 - retK * retK * 0.72) * alphaK;
+    const g = whipGeom(f.variant, f.dir, f.ox, f.oy, f.k * scaleMul);
+    const V = g.V, SEG = V.segs || 14;
+    const pts = whipCurve(g, fLen, tt, SEG * 2);          // 마디(link)마다 2 샘플 — 마디 수 12~16
+    const snap2 = v => Math.round(v / 2) * 2;             // 2px 픽셀 격자
+    const px = (x, y, w, h, col, a) => { ctx.globalAlpha = clamp(a == null ? 1 : a, 0, 1) * fade; ctx.fillStyle = col; ctx.fillRect(snap2(x - w / 2), snap2(y - h / 2), w, h); };
+    const tipIdx = pts.length - 1;
+    // ① 바탕 불꽃 줄기 — 외곽 6px(low) + 속 4px(mid) 연속 밴드
+    for (let j = 0; j <= tipIdx; j++) {
+      const p = pts[j];
+      px(p.x, p.y, 6, 6, pal.low, isEcho ? 0.32 : 0.55);
+      px(p.x, p.y, 4, 4, pal.mid, isEcho ? 0.34 : 0.72);
+    }
+    // ② 사슬 고리(링크) — 마디마다 타원 고리: 밝은 2px 테두리 도트 8개 + 가운데 어두운 구멍 2px
+    const NL = tipIdx >> 1;
+    for (let i = 0; i < NL; i++) {
+      const a1 = pts[i * 2], a2 = pts[Math.min(tipIdx, i * 2 + 2)];
+      const cx0 = (a1.x + a2.x) / 2, cy0 = (a1.y + a2.y) / 2;
+      let tx = a2.x - a1.x, ty = a2.y - a1.y; const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
+      const nx = -ty, ny = tx;
+      const rx = clamp(tl * 0.56, 2.2, 3.4), ry = 2.1 + (g.scale - 1) * 1.2;
+      px(cx0, cy0, 2, 2, pal.deep, isEcho ? 0.55 : 0.95);                 // 고리 구멍
+      for (let q = 0; q < 8; q++) {
+        const th = q * Math.PI / 4;
+        const lx = Math.cos(th) * rx, ly = Math.sin(th) * ry;
+        const bx = cx0 + tx * lx + nx * ly, by = cy0 + ty * lx + ny * ly;
+        px(bx, by, 2, 2, (q >= 2 && q <= 4) ? pal.tip : pal.hi, 0.95);     // 윗호는 흰빛 하이라이트
+      }
+    }
+    // ② 마디 사이에서 타오르는 작은 불꽃 혀(위로)
+    for (let j = 2; j < tipIdx; j += 4) {
+      const p = pts[j];
+      const h1 = hash01(j * 7 + 3 + (f._id || 0) * 5);
+      const fl = 0.55 + 0.45 * Math.sin(tt * 19 + j * 1.7 + h1 * 3);
+      const hgt = (5 + 4.5 * fl + (g.scale - 1) * 5) * (0.85 + 0.4 * h1);
+      if (hgt > 2.5) { ctx.globalAlpha = fade * (0.55 + 0.35 * fl); drawFlameTongue(p.x + (h1 - 0.5) * 3, p.y + 1, (j % 8 === 2) ? 2 : 3, hgt, tt * 8 + j * 0.9, pal); }
+    }
+    // ③ 흩날리는 불티 — 곡선을 따라 흐르며 위로 떠오른다
+    for (let i = 0; i < 7; i++) {
+      const h1 = hash01(i * 13 + 3 + (f._id || 0) * 7), h2 = hash01(i * 29 + 7);
+      const idx = Math.min(tipIdx, Math.max(0, Math.round(h1 * tipIdx)));
+      const p = pts[idx];
+      const ph = (tt * (0.9 + 0.5 * h2) + h1) % 1;
+      const ex = p.x + Math.sin(tt * 6 + i * 2.1) * 5 + (h2 - 0.5) * 8;
+      const ey = p.y - 3 - ph * (12 + 10 * h2);
+      px(ex, ey, 2, 2, i % 2 ? pal.hi : pal.mid, (1 - ph) * 0.85);
+    }
+    // ④ 끝단 스냅 폭발 — 목표 끝점에서 사방으로 터지는 청록 스파크(별 + 방사 광선 + 불티)
+    const burstStart = extT * 0.95;
+    if (tt >= burstStart) {
+      const bp = clamp((tt - burstStart) / (life - burstStart), 0, 1);
+      const tp = whipCurve(g, 1, tt, 2)[2];
+      const sc = 0.78 + 0.22 * g.scale;
+      const bR = (12 + 9 * V.burst) * sc;
+      const grow = easeOutCubic(clamp(bp / 0.32, 0, 1));
+      const bA = clamp((1 - bp) * 1.9, 0, 1);
+      const tx = tp.x, ty = tp.y;
+      px(tx, ty, 6, 6, pal.tip, bA);
+      px(tx, ty, 2, 2, '#ffffff', bA);
+      px(tx, ty, 2 + Math.round(8 * grow), 2, pal.hi, bA * 0.9);
+      px(tx, ty, 2, 2 + Math.round(8 * grow), pal.hi, bA * 0.9);
+      const rays = 8 + (V.burst >= 1.3 ? 4 : 0);
+      for (let r = 0; r < rays; r++) {
+        const h1 = hash01(r * 17 + 5 + g.variant * 11), h2 = hash01(r * 31 + 2);
+        const a = (r / rays) * Math.PI * 2 + (h1 - 0.5) * 0.35;
+        const rl = bR * (0.55 + 0.55 * h2) * (0.35 + 0.65 * grow);
+        const steps = Math.max(2, Math.round(rl / 2));
+        for (let q = 0; q < steps; q++) {
+          if (q % 2 === 1 && q > steps * 0.5) continue;   // 먼 쪽은 점선으로 흩어짐
+          const d = 4 + q * 2;
+          px(tx + Math.cos(a) * d, ty + Math.sin(a) * d, q < 2 ? 4 : 2, q < 2 ? 4 : 2, q < 2 ? pal.tip : pal.hi, bA * (1 - q / steps) * 0.95);
+        }
+      }
+      for (let i = 0; i < 10; i++) {
+        const h1 = hash01(i * 13 + 7 + g.variant * 7), h2 = hash01(i * 23 + 1);
+        const a = (i / 10) * Math.PI * 2 + h1 * 0.8;
+        const d = 4 + grow * bR * (0.7 + 0.65 * h2);
+        px(tx + Math.cos(a) * d, ty + Math.sin(a) * d + bp * bp * 6, i % 3 === 0 ? 4 : 2, i % 3 === 0 ? 4 : 2, i % 2 ? pal.mid : pal.tip, bA);
+      }
+    }
   }
 
   function drawFx() {
@@ -9558,6 +9845,8 @@
         for (let i = 1; i <= Math.round(varm); i++) { ctx.fillRect(px, py - i, 1, 1); ctx.fillRect(px, py + i, 1, 1); }
         ctx.fillStyle = '#ffffff'; ctx.globalAlpha = Math.min(1, k * 1.4);
         ctx.fillRect(px - 1, py, 3, 1); ctx.fillRect(px, py - 1, 1, 3);
+      } else if (f.type === 'whip') {
+        drawWhipFx(f);
       } else if (f.type === 'sheet') {
         if (!f.under) drawSheetFx(f);
       }
@@ -9986,7 +10275,7 @@
         <div class="moon">🌒</div>
         <h1>블러드문: 월식의 성채</h1>
         <div class="en">BLOODMOON: CITADEL OF THE ECLIPSE</div>
-        <div class="ver">v1.4.19</div>
+        <div class="ver">v1.4.20</div>
       </div>
       <div class="title-tag">붉은 달이 뜬 밤, 모두가 같은 밤을 무한히 반복하는 성채.<br>무명의 회귀자가 되살아나 — 빌드를 깎아 월식의 군주를 찢어라.</div>
       <div class="btn-row" style="margin-top:1.4cqh">
@@ -11674,7 +11963,15 @@
     setBurnOn(e, n) { if (e) { e.burn = n; e.burnT = 4; } return e ? e.burn : -1; },
     statusInfo(e) { if (e == null) e = G.enemies.find(x => !x.dead) || G.boss; if (!e) return null; return { type: e.type || 'boss', x: +e.x.toFixed(1), y: +e.y.toFixed(1), w: e.w, h: e.h, hp: e.hp, maxHp: e.maxHp, burn: e.burn, burnT: +e.burnT.toFixed(2), burnTick: +e.burnTick.toFixed(3), bleed: e.bleed, bleedT: +e.bleedT.toFixed(2), slowT: +(e.slowT || 0).toFixed(2), stun: +e.stun.toFixed(2), vx: +e.vx.toFixed(1) }; },
     fxAll() { return G.fx.map(f => ({ id: f._id, type: f.type, sheet: f.sheet || null, x: +(f.x != null ? f.x : (f.x1 != null ? f.x1 : 0)).toFixed(1), y: +(f.y != null ? f.y : (f.y1 != null ? f.y1 : 0)).toFixed(1), w: f.w ? +f.w.toFixed(1) : 0, r: f.r ? +f.r.toFixed(1) : 0, life: f.life || 0, delay: f.delay || 0, t: +(f.t || 0).toFixed(3), tier: f.tier || null, wisps: f.wisps || 0, power: f.power || 0, arcH: f.arcH || 0, y0: f.y0 != null ? +f.y0.toFixed(1) : null, x0: f.x0 != null ? +f.x0.toFixed(1) : null, x1: f.x1 != null ? +f.x1.toFixed(1) : null })); },
-    fxOfType(type) { return G.fx.filter(f => f.type === type).map(f => ({ id: f._id, type: f.type, sheet: f.sheet || null, x: +(f.x != null ? f.x : 0).toFixed(1), y: +(f.y != null ? f.y : 0).toFixed(1), w: f.w ? +f.w.toFixed(1) : 0, r: f.r ? +f.r.toFixed(1) : 0, life: f.life || 0, t: +(f.t || 0).toFixed(3), tier: f.tier || null, wisps: f.wisps || 0, arcH: f.arcH || 0, x0: f.x0 != null ? +f.x0.toFixed(1) : null, x1: f.x1 != null ? +f.x1.toFixed(1) : null })); },
+    fxOfType(type) { return G.fx.filter(f => f.type === type).map(f => ({ id: f._id, type: f.type, sheet: f.sheet || null, x: +(f.x != null ? f.x : 0).toFixed(1), y: +(f.y != null ? f.y : 0).toFixed(1), w: f.w ? +f.w.toFixed(1) : 0, r: f.r ? +f.r.toFixed(1) : 0, life: f.life || 0, t: +(f.t || 0).toFixed(3), tier: f.tier || null, wisps: f.wisps || 0, arcH: f.arcH || 0, x0: f.x0 != null ? +f.x0.toFixed(1) : null, x1: f.x1 != null ? +f.x1.toFixed(1) : null,
+      variant: f.variant == null ? null : f.variant, ox: f.ox != null ? +f.ox.toFixed(2) : null, oy: f.oy != null ? +f.oy.toFixed(2) : null, k: f.k != null ? +f.k.toFixed(3) : null, dir: f.dir || null, tipX: f.tipX != null ? +f.tipX.toFixed(2) : null, tipY: f.tipY != null ? +f.tipY.toFixed(2) : null })); },
+    // v1.4.20 QA hooks — w8 청록 채찍 펼쳐짐(변형 테이블·기하·손잡이 각도·마지막 채찍)
+    whipInfo() { return { vars: JSON.parse(JSON.stringify(WHIP_VAR)), handleLen: WHIP_HANDLE_LEN, life: WHIP_LIFE }; },
+    whipInkFor(variant, dir, ox, oy, scale) { return whipInk(whipGeom(variant, dir, ox, oy, scale)); },
+    whipHandleAngle() { const sw = currentSwing(); return sw ? +whipHandleAngle(sw).toFixed(4) : null; },
+    whipLast() { return P._whipLast ? JSON.parse(JSON.stringify(P._whipLast)) : null; },
+    whipCurveAt(variant, dir, ox, oy, scale, uMax, tt, n) { return whipCurve(whipGeom(variant, dir, ox, oy, scale), uMax, tt, n || 14); },
+    drawStats(reset) { const o = Object.assign({}, DRAW_STAT); if (reset) { DRAW_STAT.heldW8 = 0; DRAW_STAT.whipHandle = 0; DRAW_STAT.whipPass = 0; } return o; },
     sheetFx() { return G.fx.filter(f => f.type === 'sheet').map(f => ({ sheet: f.sheet, x: +f.x.toFixed(1), y: +f.y.toFixed(1), w: +f.w.toFixed(1), delay: +(f.delay || 0).toFixed(2), t: +(f.t || 0).toFixed(2), life: f.life })); },
     statusTexts() { return G.texts.filter(t => t.kind === 'burn' || t.kind === 'bleed').map(t => ({ str: t.str, kind: t.kind, color: t.color, size: t.size, x: +t.x.toFixed(1), y: +t.y.toFixed(1) })); },
     spriteBox(e) { if (e == null) e = G.enemies.find(x => !x.dead); if (!e || e.isBoss) return null; const A = animAtlas(false, 'enemy' + (e.def ? e.def.sprite : 0)); const img = IMG[e.sprite]; let dw, dh; if (A) { dw = A.M.cw * DOT; dh = A.M.ch * DOT; } else if (img) { dh = e.def.h + 4; dw = dh * img.width / img.height; } else return null; return { x: +(e.x - dw / 2).toFixed(2), y: +(e.y - dh).toFixed(2), w: +dw.toFixed(2), h: +dh.toFixed(2), atlas: !!A, cw: A ? A.M.cw : img.width, ch: A ? A.M.ch : img.height }; },
