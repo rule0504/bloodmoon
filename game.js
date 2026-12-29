@@ -1355,6 +1355,53 @@
     addParticles(x, y, 12, evoPart(accent).slice(), { spMax: 210, lifeMax: 0.45 });
     return box;
   }
+  // v1.4.19 — w8 Q 「영혼 불꽃 소용돌이」 청록 도깨비불 장판: 3초 지속 · 밟은 적에게 지속 화상 스택 + 이동속도 둔화
+  function spawnSoulField(x, gy, w, life, tier, accent, wisps) {
+    addFx({ type: 'soulField', x, y: gy, w, life, seed: Math.random() * 50, tier: tier || 1, wisps: wisps || 3 });
+    const ticks = Math.floor(life / 0.4);
+    for (let i = 0; i < ticks; i++) addTimer(i * 0.4, () => {
+      for (const e of G.enemies) {
+        if (e.dead) continue;
+        if (Math.abs(e.x - x) <= w / 2 + e.w * 0.25 && Math.abs(e.y - gy) < 44) {
+          applyBurn(e, 1);
+          e.slowT = Math.max(e.slowT || 0, 0.55);
+        }
+      }
+      if (G.boss && !G.boss.dead && Math.abs(G.boss.x - x) <= w / 2 + 20) applyBurn(G.boss, 1);
+    });
+  }
+  // v1.4.19 — w9 Q 용암 웅덩이: 2.6~3초 지속 · 안에 있는 적에게 지속 화상 스택 + 작은 용융 피해
+  function spawnLavaPool(x, gy, w, life, tier, accent) {
+    addFx({ type: 'lavaPool', x, y: gy, w, life, seed: Math.random() * 50, tier: tier || 1 });
+    const ticks = Math.floor(life / 0.4);
+    for (let i = 0; i < ticks; i++) addTimer(0.05 + i * 0.4, () => {
+      for (const e of G.enemies) {
+        if (e.dead) continue;
+        if (Math.abs(e.x - x) <= w / 2 + e.w * 0.25 && Math.abs(e.y - gy) < 42) {
+          applyBurn(e, 1);
+          hitEnemyRaw(e, 0.34, { tag: 'q' });
+          if (i % 2 === 0) addParticles(e.x + rand(-6, 6), e.y - 4, 2, ['#ffb03a', '#ff6a1a', '#ffe27a'], { spMax: 60, up: 40, g: -60, lifeMax: 0.4, size: 2 });
+        }
+      }
+      if (G.boss && !G.boss.dead && Math.abs(G.boss.x - x) <= w / 2 + 18) { applyBurn(G.boss, 1); hitEnemyRaw(G.boss, 0.32, { tag: 'q' }); }
+    });
+  }
+  // v1.4.19 — w9 Q 불타는 용암 바위: 높은 포물선 궤적(lavaBoulder fx) → 착탄 타이머에 폭발 + 용암 웅덩이 생성
+  function spawnLavaBoulder(x0, y0, x1, gy, T, arcH, size, delay, qTier, qAcc, qK1, poolW, poolLife) {
+    const sheet = qTier >= 3 ? 'fx_enemy_orb_flame' : qTier === 2 ? 'fx_enemy_orb_silver' : 'fx_enemy_orb_gold';
+    addFx({ type: 'lavaBoulder', x0, y0, x1, y1: gy - 4, arcH, size, life: T, delay, t: 0, seed: Math.random() * 50, sheet });
+    addTimer((delay || 0) + T, () => {
+      if (!G.room || (G.scene !== 'combat' && G.scene !== 'boss')) return;
+      const br = 46 * qK1;
+      addStrike({ x: x1 - br, y: gy - 72 * qK1, w: br * 2, h: 74 * qK1, mult: 1.25, kb: 120, tag: 'q', heavy: true, burn: 2, life: 0.1 });
+      fxOnBox(evoOr('fx_enemy_slam_gold', 'fx_enemy_slam', qTier, qAcc), { x: x1 - br * 1.12, y: gy - 48 * qK1, w: br * 2.24, h: 58 * qK1 }, { dir: 1, rot: 0, life: 0.32 });
+      addSheetFx(qTier >= 2 ? evoSheet('fx_rock_erupt', qTier, qAcc) : 'fx_rock_erupt_flame', x1, gy - 36 * qK1, { w: br * 1.9, h: br * 2.1, dir: 1, rot: 0, life: 0.34 });
+      addParticles(x1, gy - 6, 16, ['#ffb46a', '#ff7a3a', '#ffe27a', '#ff4a1c', '#3a140a'], { spMax: 230, up: 80, g: 480, lifeMax: 0.55, size: 2 });
+      addFx({ type: 'lavaCrater', x: x1, y: gy, r: br, life: 0.8, seed: Math.random() * 50, tier: qTier });
+      spawnLavaPool(x1, gy, poolW, poolLife, qTier, qAcc);
+      shake(5, 0.22); sfx('boom');
+    });
+  }
   // 진화 평타 막타(3·4타) 추가 효과 — 근접 10종 (w4·w10·w12는 각 발사 경로에서 처리)
   function evoMeleeFinisher(w, finisher, s, tier) {
     if (!finisher || tier < 2) return;
@@ -1567,7 +1614,7 @@
     addFx({ type: 'sheet', sheet, x, y, t: 0, life: opts.life || 0.26, w: opts.w || 72, h: opts.h || 0, dir: opts.dir || 1,
       flipY: !!opts.flipY, rot: opts.rot || 0, alpha: opts.alpha == null ? 1 : opts.alpha, delay: opts.delay || 0, add: !!opts.add, oy: opts.oy || 0, under: !!opts.under, anchored: !!opts.anchored, follow: false });
   }
-  function addText(x, y, str, color, size, crit) { G.texts.push({ x, y, str, color: color || '#fff', size: size || 10, crit: !!crit, t: 0, life: crit ? 0.85 : 0.62, vy: crit ? -52 : -40, vx: rand(-14, 14) }); }
+  function addText(x, y, str, color, size, crit, kind) { G.texts.push({ x, y, str, color: color || '#fff', size: size || 10, crit: !!crit, kind: kind || null, t: 0, life: crit ? 0.85 : 0.62, vy: crit ? -52 : (kind ? -46 : -40), vx: kind ? rand(-6, 6) : rand(-14, 14) }); }
   function addParticles(x, y, n, colors, opts) {
     opts = opts || {};
     for (let i = 0; i < n; i++) {
@@ -2239,9 +2286,9 @@
     // v1.4.0 벌어진 상처 — 일정 확률로 출혈 1중첩 추가
     const ex = skVal('bleedExtraStack');
     if (ex > 0 && n > 0 && Math.random() < ex) n += 1;
-    if (e.isBoss) { e.bleed = Math.min(8, e.bleed + n); e.bleedT = 4; return; }
+    if (e.isBoss) { e.bleed = Math.min(8, e.bleed + n); e.bleedT = 4; addFx({ type: 'bleedPop', x: e.x, y: e.y - e.h * 0.5, life: 0.3, bleed: e.bleed }); return; }
     e.bleed = Math.min(8, e.bleed + n); e.bleedT = 4;
-    addFx({ type: 'bleedPop', x: e.x, y: e.y - e.h * 0.5, life: 0.3 });
+    addFx({ type: 'bleedPop', x: e.x, y: e.y - e.h * 0.5, life: 0.3, bleed: e.bleed });
     if (e.bleed >= 5) explodeBleed(e);
   }
   function explodeBleed(e) {
@@ -2256,8 +2303,9 @@
     if (awB) base *= 2.2;
     const br = 62 * (1 + (em > 0 ? 0.35 : 0) + (awB ? 0.20 : 0));
     const dmg = Math.round(atkPower() * (base / 10) * stacks * 0.6 + 4);
-    addFx({ type: 'ring', x: e.x, y: e.y - e.h * 0.5, r0: 8, r1: br, life: 0.32, color: awB ? '#ff5a6e' : '#e0464e', width: awB ? 7 : 5 });
-    addParticles(e.x, e.y - e.h * 0.5, awB ? 24 : 16, ['#e0464e', '#ff7a7a', '#7c1c22'], { spMax: awB ? 230 : 190, lifeMax: 0.5 });
+    // v1.4.19 — 5중첩 출혈 폭발: 매끈한 링 대신 붉은 도트 혈흔 파편 버스트(점선 충격 링 + 사방으로 튀는 핏조각)
+    addFx({ type: 'bloodBurst', x: e.x, y: e.y - e.h * 0.5, r0: 8, r1: br, life: 0.52, power: awB ? 1.35 : 1, seed: Math.random() * 50, hh: e.h });
+    addParticles(e.x, e.y - e.h * 0.5, awB ? 34 : 24, ['#e0333c', '#ff5a63', '#8c1220', '#ffb0a8'], { spMax: awB ? 300 : 240, up: 26, g: 520, lifeMin: 0.24, lifeMax: 0.62, size: 2 });
     shake(awB ? 4 : 3, 0.14); sfx('boom');
     for (const o of G.enemies) if (o !== e && !o.dead && Math.abs(o.x - e.x) < br && Math.abs(o.y - e.y) < 60) {
       o.hp -= dmg; o.flash = 0.08; addText(o.x, o.y - o.h - 6, '' + dmg, '#ff8a8a', 10);
@@ -3469,65 +3517,104 @@
         if (n) { shake(3.5, 0.16); sfx('clang'); }
       });
     } else if (w.id === 'w8') {
-      // Q 「영혼 불꽃 난무」 — 채찍 파동 3연타 후 전방 청록 불기둥
-      // v1.4.2 진화: T2 광역 청록 호선 + 불기둥 → T3 청록 월식 지옥불 기둥 5개
-      for (let i = 0; i < 3; i++) addTimer(0.03 + i * 0.17, () => {
+      // Q 「영혼 불꽃 소용돌이」 — 채찍 휘두르기 후 전방에 청록 영혼 불꽃 회오리를 일으켜 적을 빨아들이며 다단 화상
+      //   회오리가 끝난 바닥에 3초간 청록 도깨비불 장판(지속 화상 스택 + 이동속도 둔화)을 남긴다
+      // v1.4.19 진화: T2 회오리 확대·흡인 강화 + 도깨비불 +1 · T3 월식 청록 폭발 + 도깨비불 +2
+      const gy8 = G.room.floorY;
+      // ① 도입부 — 채찍 휘두르기 2연
+      for (let i = 0; i < 2; i++) addTimer(0.02 + i * 0.15, () => {
         if (P.dead) return;
         const d0 = P.dir;
         const bw = 112 * qRange * qK;
-        const bx = { x: d0 > 0 ? P.x + 8 : P.x - 8 - bw, y: P.y - 56 + (i - 1) * 6, w: bw, h: 46 };
-        addStrike({ x: bx.x, y: bx.y, w: bx.w, h: bx.h, mult: 1.0, kb: 70, tag: 'q', burn: 2, life: 0.1 });
-        addSheetFx(evoSheet('fx_whip_lash', qTier, qAcc), bx.x + bx.w / 2, bx.y + bx.h / 2 - 4, { w: bx.w * 1.8, dir: d0, rot: 0, flipY: i === 1, life: 0.24 });
-        addParticles(bx.x + bx.w * 0.6, bx.y + bx.h / 2, 8, ['#4de3d2', '#8ff5ea', '#ffffff'], { spMax: 160, vx: d0 * 60, up: 18, g: -40, lifeMax: 0.4 });
+        const bx = { x: d0 > 0 ? P.x + 8 : P.x - 8 - bw, y: P.y - 56 + (i - 0.5) * 8, w: bw, h: 46 };
+        addStrike({ x: bx.x, y: bx.y, w: bx.w, h: bx.h, mult: 0.85, kb: 40, tag: 'q', burn: 1, life: 0.1 });
+        addSheetFx(evoSheet('fx_whip_lash', qTier, qAcc), bx.x + bx.w / 2, bx.y + bx.h / 2 - 4, { w: bx.w * 1.75, dir: d0, rot: 0, flipY: i === 1, life: 0.24 });
+        addParticles(bx.x + bx.w * 0.6, bx.y + bx.h / 2, 8, ['#4de3d2', '#8ff5ea', '#dffcff', '#ffffff'], { spMax: 160, vx: d0 * 60, up: 18, g: -40, lifeMax: 0.4 });
         sfx('slash', w.id);
       });
-      if (qTier >= 2) addTimer(0.42, () => {
+      // ② 영혼 불꽃 소용돌이 — 전방 바닥에 회오리 생성 (T2/T3 확대·흡인 강화)
+      addTimer(0.28, () => {
         if (P.dead) return;
-        const d0 = P.dir, abw = 150 * qRange * qK, ab = { x: d0 > 0 ? P.x + 14 : P.x - 14 - abw, y: P.y - 58, w: abw, h: 52 };
-        addStrike({ x: ab.x, y: ab.y, w: ab.w, h: ab.h, mult: 1.1, kb: 90, tag: 'q', burn: 2, life: 0.1 });
-        addSheetFx(evoSheet('fx_slash_scythe', qTier, qAcc), P.x + d0 * 54, P.y - 30, { w: 136 * qK, dir: d0, rot: mTilt(d0, 0.08), life: 0.26 });
-      });
-      const pcnt = qTier >= 3 ? 5 : 3, psp = qTier >= 3 ? 42 : 58;
-      for (let i = 0; i < pcnt; i++) addTimer(0.5 + i * (qTier >= 3 ? 0.07 : 0.09), () => {
-        if (P.dead) return;
-        const px = clamp(P.x + dir * (64 + i * psp) * qRange, 40, G.room.w - 40);
-        const box = { x: px - 24 * qK, y: G.room.floorY - 118 * qK, w: 48 * qK, h: 118 * qK };
-        addStrike({ x: box.x, y: box.y, w: box.w, h: box.h, mult: 1.15, kb: 60, tag: 'q', burn: 2, life: 0.12 });
-        fxOnBox(evoOr('fx_boss_aoe_teal', 'fx_boss_aoe', qTier, qAcc), box, { dir: 1, rot: 0, life: 0.42 });
-        if (qTier >= 3) addSheetFx(evoSheet('fx_swap_circle', 3, qAcc), px, G.room.floorY - 20, { w: 76, h: 40, life: 0.3, alpha: 0.8 });
-        addParticles(px, G.room.floorY - 6, 10, ['#4de3d2', '#8ff5ea', '#dffcff', '#ffffff'], { spMax: 170, up: 56, g: -30, lifeMax: 0.5 });
-        sfx('boom'); shake(3, 0.14);
+        const d0 = P.dir;
+        const vr = 74 * qRange * qK;                          // 회오리 핵 반경
+        const vx = clamp(P.x + d0 * (96 * qRange + vr * 0.2), 60, G.room.w - 60);
+        const pullR = vr * 2.15;                              // 흡인 반경
+        const pullK = qTier >= 3 ? 1.35 : qTier === 2 ? 1.18 : 1.0;
+        const dur = 1.5 + (qTier >= 2 ? 0.25 : 0) + (qTier >= 3 ? 0.25 : 0);
+        addFx({ type: 'soulVortex', x: vx, y: gy8, r: vr, life: dur, seed: Math.random() * 50, tier: qTier });
+        for (let i = 0; i < Math.ceil(dur / 0.34); i++) addSheetFx(qTier >= 2 ? evoSheet('fx_whirl', qTier, qAcc) : 'fx_whirl_teal', vx, gy8 - vr * 0.5, { w: vr * 2.9, rot: i * 1.1 + 0.4, dir: 1, life: 0.42, delay: i * 0.34, alpha: 0.9 });
+        // 다단 피해 + 흡인 (0.22초 간격)
+        const ticks = Math.floor(dur / 0.22);
+        for (let i = 0; i < ticks; i++) addTimer(i * 0.22, () => {
+          if (P.dead) return;
+          for (const e of G.enemies) {
+            if (e.dead) continue;
+            const dx0 = vx - e.x, adx = Math.abs(dx0);
+            if (adx > pullR || Math.abs(e.y - gy8) > 100) continue;
+            if (!e.isBoss && adx > vr * 0.18) {
+              // 거리 비례 흡인 속도 — 멀수록 빠르게, 코어에 가까워질수록 부드럽게 감속(넘치지 않는다)
+              const imp = Math.min(430, adx * 2.7) * pullK * (e.elite ? 0.6 : 1);
+              e.vx += (sign(dx0) * imp - e.vx) * 0.7;
+              if (e.fly) e.y += clamp((gy8 - 30 - e.y) * 0.06, -3, 3);
+            }
+            if (adx <= vr + e.w * 0.3) {
+              hitEnemyRaw(e, 0.36 * (qTier >= 3 ? 1.12 : 1), { tag: 'q' });
+              if (!e.dead) applyBurn(e, 1);
+            }
+          }
+          if (G.boss && !G.boss.dead && Math.abs(G.boss.x - vx) <= vr + 26) { hitEnemyRaw(G.boss, 0.34, { tag: 'q' }); applyBurn(G.boss, 1); }
+          addParticles(vx + rand(-vr * 0.55, vr * 0.55), gy8 - rand(8, vr * 0.9), 4, ['#4de3d2', '#8ff5ea', '#dffcff', '#ffffff'], { spMax: 36, up: 26, g: -70, lifeMax: 0.45, size: 2 });
+          sfx('slash', w.id);
+        });
+        shake(4.5, 0.2); sfx('q');
+        // ③ 회오리가 끝나면 — 바닥에 3초 청록 도깨비불 장판 (+T3 월식 청록 폭발)
+        addTimer(dur, () => {
+          if (P.dead) return;
+          const fw = vr * 2.15;
+          const wisps = 3 + (qTier >= 2 ? 1 : 0) + (qTier >= 3 ? 2 : 0);
+          spawnSoulField(vx, gy8, fw, 3.0, qTier, qAcc, wisps);
+          if (qTier >= 3) {
+            evoBurst(vx, gy8 - 44, 132, 1.15, qAcc, 'q', { kb: 170, magic: true, sheet: 'fx_enemy_slam', strike: { heavy: true, burn: 2, stun: 0.35 } });
+            addSheetFx(evoSheet('fx_whirl', 3, qAcc), vx, gy8 - 44, { w: 200, rot: 1.3, life: 0.42, alpha: 0.9 });
+            addSheetFx(evoSheet('fx_swap_circle', 3, qAcc), vx, gy8 - 22, { w: 130, life: 0.36, alpha: 0.85 });
+            addParticles(vx, gy8 - 30, 24, ['#4de3d2', '#8ff5ea', '#dffcff', '#ffffff'], { spMax: 250, up: 80, g: 240, lifeMax: 0.6, size: 2 });
+            shake(6.5, 0.28); sfx('boom');
+          }
+        });
       });
     } else if (w.id === 'w9') {
-      // Q 「용암 분쇄 강타」 — 지면 강타 후 전방 용암 기둥 분출
-      // v1.4.2 진화: T2 광역 용융 충격파 → T3 5연쇄 화산 분화구 폭발
-      P.attackAnimT = 0.5; P.attackAnimMax = 0.5; P.attackHitK = 0.5; P.attackKind = 'q';
-      addTimer(0.2, () => {
+      // Q 「용암 분화구 강타」 — 거대 망치로 지면을 내려찍어 단일 초대형 화산 분화구 폭발(강한 넉백·기절·묵직한 흔들림)
+      //   + 불타는 용암 바위 3발(T3 5발)이 높은 포물선으로 날아가 착탄 폭발 → 지글거리는 용암 웅덩이(2.6~3초 지속 화상 장판)
+      // v1.4.19 진화: T2 웅덩이 확대·강화 · T3 용암 바위 5발 + 월식 화염 분화구
+      P.attackAnimT = 0.55; P.attackAnimMax = 0.55; P.attackHitK = 0.5; P.attackKind = 'q';
+      addTimer(0.22, () => {
         if (P.dead) return;
-        const gy = P.y;
-        const bw = 110 * qRange * qK;
-        const bx = { x: dir > 0 ? P.x + 4 : P.x - 4 - bw, y: gy - 62, w: bw, h: 62 };
-        addStrike({ x: bx.x, y: bx.y, w: bx.w, h: bx.h, mult: 2.2, kb: 190, tag: 'q', heavy: true, burn: 2, stun: 0.6, life: 0.12 });
-        fxOnBox(evoOr('fx_enemy_slam_gold', 'fx_enemy_slam', qTier, qAcc), { x: bx.x + bx.w / 2 - 68 * qK, y: gy - 50, w: 136 * qK, h: 52 }, { dir: 1, rot: 0, life: 0.36 });
-        if (qTier >= 2) {
-          // 광역 용융 충격파
-          const mw = 190 * qK, mb = { x: bx.x + bx.w / 2 - mw / 2, y: gy - 46, w: mw, h: 52 };
-          addStrike({ x: mb.x, y: mb.y, w: mb.w, h: mb.h, mult: 1.25, kb: 140, tag: 'q', heavy: true, burn: 2, life: 0.1, delay: 0.07 });
-          fxOnBox(evoSheet('fx_enemy_slam', qTier, qAcc), mb, { dir: 1, rot: 0, life: 0.34, delay: 0.07 });
+        const gy = G.room.floorY;
+        const d0 = P.dir;
+        const cr = 78 * qRange * qK;                          // 초대형 분화구 반경
+        const ccx = clamp(P.x + d0 * (72 * qRange + cr * 0.2), 70, G.room.w - 70);
+        // ① 화산 분화구 폭발 — 단일 초대형 (강한 넉백 + 기절 + 묵직한 화면 흔들림)
+        // v1.4.19 — addStrike 의 kb 필드는 엔진(updateStrikes)이 쓰지 않으므로, 강한 넉백은 onHit 로 직접 준다 (벽 충돌→튕김 연계)
+        addStrike({ x: ccx - cr, y: gy - 104 * qK, w: cr * 2, h: 104 * qK, mult: 2.5, kb: 270, tag: 'q', heavy: true, burn: 2, stun: 1.0, life: 0.14,
+          onHit: (e) => { if (e && !e.isBoss && !e.dead) e.vx += (sign(e.x - P.x) || d0) * 430 * qK * (e.elite ? 0.5 : 1); } });
+        addFx({ type: 'lavaCrater', x: ccx, y: gy, r: cr, life: 1.15, seed: Math.random() * 50, tier: qTier });
+        fxOnBox(evoOr('fx_enemy_slam_gold', 'fx_enemy_slam', qTier, qAcc), { x: ccx - cr * 1.06, y: gy - 66 * qK, w: cr * 2.12, h: 78 * qK }, { dir: 1, rot: 0, life: 0.42 });
+        addSheetFx(qTier >= 2 ? evoSheet('fx_rock_erupt', qTier, qAcc) : 'fx_rock_erupt_flame', ccx, gy - 56 * qK, { w: cr * 1.7, h: cr * 1.95, dir: 1, rot: 0, life: 0.46, delay: 0.02 });
+        fxOnBox(evoOr('fx_boss_aoe_gold', 'fx_boss_aoe', qTier, qAcc), { x: ccx - 30 * qK, y: gy - 142 * qK, w: 60 * qK, h: 142 * qK }, { dir: 1, rot: 0, life: 0.42, delay: 0.04 });
+        addParticles(ccx, gy - 8, 30, ['#ffb46a', '#ff7a3a', '#ffe27a', '#ffd0a0', '#ff4a1c'], { spMax: 280, up: 90, g: 520, lifeMax: 0.65, size: 2 });
+        shake(11, 0.5); flash('#ffb46a', 0.07); sfx('boom');
+        // ② 불타는 용암 바위 — 높은 포물선으로 흩뿌려져 착탄 폭발 + 용암 웅덩이
+        const n = qTier >= 3 ? 5 : 3;
+        const poolLife = 2.6 + (qTier >= 2 ? 0.1 : 0) + (qTier >= 3 ? 0.3 : 0);   // 2.6 / 2.7 / 3.0초
+        const poolW = 52 * qK + (qTier >= 3 ? 6 : 0);                             // T1 52 · T2 60 · T3 75
+        const step = qTier >= 3 ? 70 : 80;
+        for (let i = 0; i < n; i++) {
+          const tx0 = clamp(ccx + d0 * (96 + i * step) * qRange + (hash01(i * 7 + 1) - 0.5) * 18, 36, G.room.w - 36);
+          const T = 0.58 + i * 0.065;
+          const arcH = 118 + i * 12 + hash01(i * 13 + 5) * 26;                      // 높은 포물선 정점
+          const size = 15 + i * 1.5 + (qTier >= 3 ? 3 : 0);
+          spawnLavaBoulder(ccx + (i - (n - 1) / 2) * 6, gy - 46 * qK, tx0, gy, T, arcH, size, 0.03 + i * 0.055, qTier, qAcc, qK, poolW, poolLife);
         }
-        addParticles(bx.x + bx.w / 2, gy - 8, 18, ['#ffb46a', '#ff7a3a', '#ffe27a', '#ffd0a0'], { spMax: 220, up: 56, g: 520, lifeMax: 0.55, size: 2 });
-        shake(7, 0.32); sfx('boom');
-        const pcnt = qTier >= 3 ? 5 : 3, psp = qTier >= 3 ? 38 : 54;
-        for (let i = 0; i < pcnt; i++) addTimer(0.12 + i * (qTier >= 3 ? 0.08 : 0.11), () => {
-          if (P.dead) return;
-          const px = clamp(P.x + dir * (64 + i * psp) * qRange, 40, G.room.w - 40);
-          const box = { x: px - 22 * qK, y: gy - 124 * qK, w: 44 * qK, h: 124 * qK };
-          addStrike({ x: box.x, y: box.y, w: box.w, h: box.h, mult: 1.3, kb: 120, tag: 'q', heavy: true, burn: 2, life: 0.12 });
-          fxOnBox(evoOr('fx_boss_aoe_gold', 'fx_boss_aoe', qTier, qAcc), box, { dir: 1, rot: 0, life: 0.42 });
-          if (qTier >= 3) fxOnBox(evoSheet('fx_rock_erupt', 3, qAcc), { x: px - 26, y: gy - 46, w: 52, h: 48 }, { dir: 1, rot: 0, life: 0.34, delay: 0.02 });
-          addParticles(px, gy - 6, 12, ['#ffb46a', '#ff7a3a', '#ffe27a'], { spMax: 190, up: 64, g: 260, lifeMax: 0.5 });
-          shake(4, 0.16); sfx('boom');
-        });
       });
     } else if (w.id === 'w10') {
       // Q 「은탄 일제 사격」 — 관통 고속 탄 3연사 + 반동
@@ -4804,8 +4891,10 @@
         if (e.burn > 0) {
           const dmg = Math.round((e.burn * 1.4 * (hasEngrave('flame') ? 1.3 : 1) + (tagTier('flame') >= 6 ? 2 : 0)) * (atkPower() / 10) * (1 + skVal('burnDmgPct')));
           e.hp -= dmg;
-          addText(e.x + rand(-6, 6), e.y - e.h - 2, '' + dmg, '#ffb46a', 8);
-          addParticles(e.x, e.y - e.h * 0.5, 3, ['#ffb46a', '#ff7a3a'], { spMax: 50, up: 30, g: -60 });
+          // v1.4.19 — 선명한 화상 피해 숫자(주황-금색 · 미니 불꽃 아이콘) + 작은 도트 불꽃 버스트 + 위로 튀는 불티
+          addText(e.x + rand(-6, 6), e.y - e.h - 4, '' + dmg, '#ffcf3a', 11, false, 'burn');
+          addFx({ type: 'burnBurst', x: e.x, y: e.y - e.h * 0.5, life: 0.34, stacks: clamp(e.burn, 1, 8), seed: Math.random() * 50, hh: e.h });
+          addParticles(e.x + rand(-8, 8), e.y - e.h * (0.3 + Math.random() * 0.4), 5, ['#ffd23c', '#ff8a2a', '#ff4d1c', '#fff2a0'], { spMax: 46, up: 52, g: -90, lifeMin: 0.28, lifeMax: 0.6, size: 2 });
           if (hasRelic(19)) gainAwake(2);
           if (tagTier('flame') >= 6) gainAwake(1);
           if (e.hp <= 0) { if (e.isBoss) onBossDefeated(e); else killEnemy(e); }
@@ -7656,6 +7745,233 @@
     return F.idle;
   }
 
+  // ============================================================
+  //  v1.4.19 — 상태이상(화상·출혈) 픽셀 도트 이펙트 (플랫 사각형 오버레이·3x3 네모 나열 완전 제거)
+  //   · 화상: 적 실루엣(불투명 픽셀 외곽·하단)을 감싸 타오르는 픽셀 불꽃 혀 + 위로 솟는 불티(ember)
+  //           중첩(e.burn)에 따라 불꽃 수·높이·굵기 증가 · 틱마다 작은 도트 불꽃 버스트
+  //   · 출혈: 몸에서 떨어지는 픽셀 핏방울 + 붉은 사선 상처 오라(중첩 비례) · 5중첩 explodeBleed 시 도트 혈흔 파편
+  //   좌표는 정수 도트 격자에 스냅해 16비트 픽셀 아트와 같은 결을 유지한다.
+  // ============================================================
+  const ST_FIRE_PAL = { deep: '#b02c08', low: '#ff5a12', mid: '#ff8f22', hi: '#ffc83c', tip: '#fff2a0', core: '#ffe27a' };
+  const ST_SOUL_PAL = { deep: '#0a6274', low: '#16a4b0', mid: '#2fd6c8', hi: '#7df2e6', tip: '#dcfffb', core: '#b8fbf3' };
+  const ST_SILVER_PAL = { deep: '#40546c', low: '#7d97b4', mid: '#b3cde6', hi: '#e0efff', tip: '#ffffff', core: '#f4faff' };
+  const ST_ECLIPSE_PAL = { deep: '#0b4a5c', low: '#1a8e9a', mid: '#37d8c8', hi: '#9bf7ec', tip: '#e6fffc', core: '#c9fdf6' };
+  function hash01(i) { let x = (i | 0) ^ 0x9e3779b9; x = Math.imul(x ^ (x >>> 16), 0x85ebca6b); x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35); x ^= x >>> 16; return (x >>> 0) / 4294967296; }
+  // 아틀라스 프레임의 불투명 픽셀 외곽(잉크 박스 · 열별 하단 윗단 윤곽 · 행별 좌우 윤곽) — 프레임당 1회만 계산해 캐시
+  const SPR_INK_CACHE = {};
+  function inkScan(drawSrc, cw, ch, key) {
+    if (SPR_INK_CACHE[key] !== undefined) return SPR_INK_CACHE[key];
+    try {
+      const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+      const x = c.getContext('2d', { willReadFrequently: true }); drawSrc(x);
+      const d = x.getImageData(0, 0, cw, ch).data;
+      let minX = cw, maxX = -1, minY = ch, maxY = -1;
+      const bottom = new Int16Array(cw).fill(-1), top = new Int16Array(cw).fill(-1), left = new Int16Array(ch).fill(-1), right = new Int16Array(ch).fill(-1);
+      for (let yy = 0; yy < ch; yy++) for (let xx = 0; xx < cw; xx++) {
+        if (d[(yy * cw + xx) * 4 + 3] > 40) {
+          if (xx < minX) minX = xx; if (xx > maxX) maxX = xx; if (yy < minY) minY = yy; if (yy > maxY) maxY = yy;
+          bottom[xx] = yy; if (top[xx] < 0) top[xx] = yy; if (left[yy] < 0) left[yy] = xx; right[yy] = xx;
+        }
+      }
+      const r = maxX < 0 ? null : { minX, maxX, minY, maxY, bottom, top, left, right, cw, ch };
+      SPR_INK_CACHE[key] = r; return r;
+    } catch (err) { SPR_INK_CACHE[key] = null; return null; }
+  }
+  function sprInk(A, idx) {
+    const key = A.src + '|' + idx + '|' + A.M.cw + 'x' + A.M.ch;
+    if (SPR_INK_CACHE[key] !== undefined) return SPR_INK_CACHE[key];
+    const cw = A.M.cw, ch = A.M.ch, img = A.img;
+    return inkScan((x) => x.drawImage(img, idx * cw, 0, cw, ch, 0, 0, cw, ch), cw, ch, key);
+  }
+  // 정적 스프라이트(단일 프레임 이미지 — 미니앱 번들처럼 아틀라스 키가 없을 때의 폴백 경로)용 잉크 스캔
+  function sprInkStatic(img, tag) {
+    if (!img) return null;
+    const key = 'static|' + tag + '|' + img.width + 'x' + img.height;
+    if (SPR_INK_CACHE[key] !== undefined) return SPR_INK_CACHE[key];
+    return inkScan((x) => x.drawImage(img, 0, 0), img.width, img.height, key);
+  }
+  // 픽셀 불꽃 혀 하나 — 아래(by)에서 위로 타오르며 sway, 2px 도트 스텝 · pal 색 램프
+  function drawFlameTongue(bx, by, wid, hgt, phase, pal) {
+    const P2 = pal || ST_FIRE_PAL;
+    for (let y = 0; y < hgt; y += 2) {
+      const u = y / Math.max(1, hgt);
+      const sway = Math.sin(phase + u * 4.4) * (0.4 + 2.4 * u);
+      const cxp = bx + sway;
+      const w = Math.max(1, Math.round(wid * (1 - u * 0.82)));
+      const yy = Math.round(by - y - 2);
+      if (u < 0.60) { ctx.fillStyle = P2.deep; ctx.fillRect(Math.round(cxp - w / 2 - 1), yy, w + 2, 2); }
+      ctx.fillStyle = u < 0.22 ? P2.low : u < 0.50 ? P2.mid : u < 0.82 ? P2.hi : P2.tip;
+      ctx.fillRect(Math.round(cxp - w / 2), yy, w, 2);
+      if (w >= 3 && u < 0.52) { ctx.fillStyle = u < 0.26 ? P2.hi : P2.core; ctx.fillRect(Math.round(cxp - (w - 2) / 2), yy, w - 2, 2); }
+    }
+  }
+  // 적/보스 몸체 로컬 좌표계(발바닥 원점, 몸이 x∈[-dw/2,dw/2]·y∈[-dh,0])에서 상태이상 도트 FX를 그린다.
+  //   layer 'back'  = 몸체 뒤에서 타오르는 큰 불꽃 혀 + 실루엣 옆선 불꽃 (실루엣을 감싸는 Wrap 효과)
+  //   layer 'front' = 몸체 앞 발밑 불꽃 + 위로 솟는 불티 + 출혈 상처 오라·핏방울
+  function drawStatusFx(e, A, idx, dw, dh, oy, layer, img) {
+    if (!(e && (e.burn > 0 || e.bleed > 0))) return;
+    oy = oy || 0;
+    layer = layer || 'front';
+    const t = G.time;
+    const seed = e._fxSeed != null ? e._fxSeed : (e._fxSeed = Math.random() * 100);
+    let ix0 = -dw / 2, ix1 = dw / 2, iyT = -dh + oy, iyB = oy;
+    let R = null, sxk = 1, syk = 1;
+    {
+      if (A) R = sprInk(A, idx);
+      else if (img) R = sprInkStatic(img, e.isBoss ? ('B' + (e.animKey || e.num)) : ('E' + (e.def ? e.def.sprite : 0)));
+      if (R) {
+        sxk = dw / R.cw; syk = dh / R.ch;
+        ix0 = -dw / 2 + R.minX * sxk + 1.5; ix1 = -dw / 2 + (R.maxX + 1) * sxk - 1.5;
+        iyT = -dh + R.minY * syk + oy; iyB = -dh + (R.maxY + 1) * syk + oy;
+        if (ix1 - ix0 < 6) { ix0 = -dw / 2 + 2; ix1 = dw / 2 - 2; }
+        if (iyB - iyT < 6) { iyT = -dh + oy + 2; iyB = oy; }
+      }
+    }
+    const bw = Math.max(6, ix1 - ix0), bh = Math.max(6, iyB - iyT);
+    const toLY = (py) => -dh + (py + 1) * syk + oy;      // 셀 행 → 로컬 y (하단 경계)
+    const toLX = (px) => -dw / 2 + (px + 0.5) * sxk;    // 셀 열 → 로컬 x (중심)
+    ctx.save();
+    const baseA = ctx.globalAlpha;
+    // ==================== 화상(burn) — 몸 뒤: 실루엣 외곽을 감싸 타오르는 불꽃(머리·어깨 위 불꽃 + 양옆 불꽃) ====================
+    if (layer === 'back' && e.burn > 0) {
+      const n = clamp(e.burn, 1, 8), k = clamp(n / 5, 0.25, 1.6);
+      const heat = 0.72 + 0.42 * k;
+      if (R) {
+        // ① 머리·어깨 위(윗선)에서 위로 솟는 불꽃 혀 — 실루엣 상단 윤곽을 따라 배치되어 불이 몸을 감싼다
+        const tcols = [];
+        for (let px = R.minX; px <= R.maxX; px++) if (R.top[px] >= 0) tcols.push(px);
+        const nTop = 4 + Math.round(n * 0.85);          // 5..11
+        for (let i = 0; i < nTop; i++) {
+          const h1 = hash01(i * 7 + 3 + Math.floor(seed * 13) * 31), h2 = hash01(i * 13 + 5 + Math.floor(seed * 7) * 17);
+          let bx, by;
+          if (tcols.length) {
+            const px = tcols[Math.min(tcols.length - 1, Math.floor((i + h2) / nTop * tcols.length))];
+            bx = toLX(px); by = -dh + (R.top[px] + 1) * syk + oy + 1;
+          } else { bx = lerp(ix0 + 3, ix1 - 3, (i + h2) / nTop); by = iyT + 2; }
+          const hgt = (bh * (0.14 + 0.20 * h2) + 4) * heat;
+          const wid = 2 + Math.round(h1 * 1.6) + (k >= 0.85 ? 1 : 0);   // 2..5
+          const phase = t * (5.8 + 2.2 * h1) + i * 0.41 + seed;
+          ctx.globalAlpha = baseA * (0.88 + 0.12 * Math.sin(phase * 2.1));
+          drawFlameTongue(bx, by, wid, hgt * (0.82 + 0.18 * Math.sin(phase * 1.35)), phase, ST_FIRE_PAL);
+        }
+        // ② 실루엣 양옆(다리·몸통·어깨 옆선) 바깥으로 타오르는 불꽃 혀
+        const nSide = Math.min(10, 4 + Math.round(n * 0.8));
+        const rMin = R.minY, rMax = R.maxY, rows = Math.max(1, rMax - rMin + 1);
+        for (let i = 0; i < nSide; i++) {
+          const h1 = hash01(i * 19 + 9 + Math.floor(seed * 11) * 7), h2 = hash01(i * 23 + 1 + Math.floor(seed * 5) * 3);
+          const side = i % 2 === 0 ? -1 : 1;
+          const py = rMin + Math.floor(rows * (0.20 + 0.72 * h2));
+          const ex = side < 0 ? R.left[py] : R.right[py];
+          if (ex == null || ex < 0) continue;
+          const wid = 2 + Math.round(h1 * 1.6) + (k >= 0.85 ? 1 : 0);
+          const bx = toLX(ex) + side * (wid * 0.5 + 1.0), by = -dh + (py + 1) * syk + oy;
+          const hgt = (bh * (0.15 + 0.20 * h2) + 4) * heat;
+          const phase = t * (6.2 + 2.4 * h1) + i * 0.53 + seed;
+          ctx.globalAlpha = baseA * (0.86 + 0.14 * Math.sin(phase * 2.3));
+          drawFlameTongue(bx, by, wid, hgt * (0.84 + 0.16 * Math.sin(phase * 1.3)), phase, ST_FIRE_PAL);
+        }
+      }
+    }
+    // ==================== 화상(burn) — 몸 앞: 발밑 불꽃 혀 + 위로 솟구치는 불티 ====================
+    if (layer === 'front' && e.burn > 0) {
+      const n = clamp(e.burn, 1, 8), k = clamp(n / 5, 0.25, 1.6);
+      const heat = 0.72 + 0.42 * k;
+      let bcols = null;
+      if (R) { bcols = []; for (let px = R.minX; px <= R.maxX; px++) if (R.bottom[px] >= 0) bcols.push(px); }
+      const nFront = 4 + Math.round(n * 0.9);            // 5..11
+      for (let i = 0; i < nFront; i++) {
+        const h1 = hash01(i * 11 + 7 + Math.floor(seed * 17) * 23), h2 = hash01(i * 17 + 3 + Math.floor(seed * 5) * 7);
+        let bx, by;
+        if (bcols && bcols.length) {
+          const px = bcols[Math.min(bcols.length - 1, Math.floor((i + h2) / nFront * bcols.length))];
+          bx = toLX(px); by = toLY(R.bottom[px]) + 1;
+        } else { bx = lerp(ix0 + 2, ix1 - 2, (i + h2) / nFront); by = iyB + 1; }
+        const hgt = (bh * (0.13 + 0.20 * h2) + 4) * heat;
+        const wid = 2 + Math.round(h1 * 1.4) + (k >= 0.85 ? 1 : 0);   // 2..4
+        const phase = t * (6.8 + 2.6 * h1) + i * 0.37 + seed;
+        ctx.globalAlpha = baseA * (0.9 + 0.1 * Math.sin(phase * 2.4));
+        drawFlameTongue(bx, by, wid, hgt * (0.82 + 0.18 * Math.sin(phase * 1.4)), phase, ST_FIRE_PAL);
+      }
+      // 위로 솟구치는 불티(ember sparks) — 몸 위 허공으로 흩어지며 사라진다
+      const nEm = 5 + Math.round(n * 1.3);
+      for (let i = 0; i < nEm; i++) {
+        const h1 = hash01(i * 3 + 11 + Math.floor(seed * 3) * 29), h2 = hash01(i * 5 + 7 + Math.floor(seed * 9) * 13), h3 = hash01(i * 17 + 2);
+        const ph = (t * (0.62 + 0.55 * h3) + h2) % 1;
+        const ex = lerp(ix0 + bw * 0.10, ix1 - bw * 0.10, h1) + Math.sin(t * 3.3 + i * 1.9) * 5 * ph;
+        const ey = lerp(iyT + bh * 0.10, iyB - bh * 0.30, h2) - ph * (16 + 14 * k) - 3;
+        const sz = h3 > 0.55 ? 2 : 1.5;
+        ctx.globalAlpha = baseA * clamp((1 - ph) * 1.2, 0, 1) * (0.75 + 0.25 * Math.sin(t * 22 + i * 2.3));
+        ctx.fillStyle = i % 3 === 0 ? '#fff2a0' : (i % 3 === 1 ? '#ffc83c' : '#ff7a1e');
+        ctx.fillRect(Math.round(ex), Math.round(ey), sz, sz);
+        if (sz > 1.5 && i % 4 === 0) { ctx.globalAlpha = baseA * clamp((1 - ph) * 0.6, 0, 1) * 0.7; ctx.fillStyle = '#ff5a12'; ctx.fillRect(Math.round(ex), Math.round(ey + 2), 2, 2); }
+      }
+    }
+    // ==================== 출혈(bleed) — 몸 앞: 사선 상처 오라 + 떨어지는 픽셀 핏방울 ====================
+    if (layer === 'front' && e.bleed > 0) {
+      const n = clamp(e.bleed, 1, 8), k = clamp(n / 5, 0.2, 1.6);
+      // ① 붉은 사선 상처 오라 — 중첩이 높을수록 개수·굵기·선명도 증가
+      const slashes = n <= 2 ? 1 : n <= 4 ? 2 : 3;
+      for (let s = 0; s < slashes; s++) {
+        const h1 = hash01(s * 31 + 17 + Math.floor(seed * 7) * 19), h2 = hash01(s * 11 + 3);
+        const dirS = h1 < 0.5 ? 1 : -1;
+        const len = bh * (0.36 + 0.10 * k) * (0.8 + 0.35 * h2);
+        const sx0 = lerp(ix0 + bw * 0.16, ix1 - bw * 0.16, h2 * 0.8 + s * 0.08);
+        const sy0 = iyT + bh * (0.10 + 0.12 * ((s + h1) % 3) * 0.6);
+        const steps = Math.max(4, Math.round(len / 1.6));
+        const pul = 0.62 + 0.38 * Math.sin(t * 9.5 + s * 1.7 + seed);
+        for (let j = 0; j <= steps; j++) {
+          const u = j / steps;
+          const taper = Math.sin(u * Math.PI);
+          const sx = sx0 + dirS * u * len * 0.78, sy = sy0 + u * len;
+          const colA = clamp((0.26 + 0.55 * k) * pul, 0, 0.95) * (0.45 + 0.55 * taper);
+          ctx.globalAlpha = baseA * colA;
+          ctx.fillStyle = '#8c1220';
+          const wd = (taper > 0.55 && k >= 0.7) ? 3 : 2;
+          ctx.fillRect(Math.round(sx - wd / 2), Math.round(sy), wd, 2);
+          if (taper > 0.6) {
+            ctx.globalAlpha = baseA * clamp((0.36 + 0.55 * k) * pul, 0, 0.96) * taper;
+            ctx.fillStyle = '#ff4a55';
+            ctx.fillRect(Math.round(sx - 0.5), Math.round(sy), 2, 1);
+            if (taper > 0.85 && k >= 1.0) { ctx.fillStyle = '#ffc0c0'; ctx.fillRect(Math.round(sx), Math.round(sy), 1, 1); }
+          }
+        }
+      }
+      // ② 몸에서 떨어지는 픽셀 핏방울 + 바닥 핏자국
+      const drops = Math.min(10, 2 + n);
+      for (let i = 0; i < drops; i++) {
+        const h1 = hash01(i * 9 + 31 + Math.floor(seed * 9) * 7), h2 = hash01(i * 15 + 5 + Math.floor(seed * 3) * 11), h3 = hash01(i * 23 + 13);
+        let dx0;
+        if (R && R.bottom) {
+          const px = Math.round(lerp(R.minX, R.maxX, h1));
+          dx0 = toLX(px);
+        } else dx0 = lerp(ix0 + 2, ix1 - 2, h1);
+        const ysrc = lerp(iyT + bh * 0.42, iyB - bh * 0.10, h2);          // wound height
+        const period = 0.58 + 0.30 * h3;
+        const ph = (t / period + h2 + seed) % 1;
+        const fall = ph * ph;
+        const dy = lerp(ysrc, iyB - 1, fall);
+        const szW = n >= 3 ? 3 : 2;
+        if (ph < 0.84) {
+          ctx.globalAlpha = baseA * 0.96;
+          ctx.fillStyle = '#7c0e1c'; ctx.fillRect(Math.round(dx0), Math.round(dy + 3), szW, 1);
+          ctx.fillStyle = '#c8182a'; ctx.fillRect(Math.round(dx0), Math.round(dy), szW, 3);
+          ctx.fillStyle = '#ff5a64'; ctx.fillRect(Math.round(dx0), Math.round(dy), 1, 2);   // 젖은 하이라이트
+        } else {
+          // 바닥 핏자국: 착지 지점 양옆으로 납작하게 퍼진다
+          const q = (ph - 0.84) / 0.16;
+          ctx.globalAlpha = baseA * (1 - q) * 0.92;
+          ctx.fillStyle = '#a01424'; ctx.fillRect(Math.round(dx0 - 4), Math.round(iyB), 8, 1);
+          ctx.fillStyle = '#d0202e'; ctx.fillRect(Math.round(dx0 - 2), Math.round(iyB), 4, 2);
+          if (q < 0.5) { ctx.fillStyle = '#7c0e1c'; ctx.fillRect(Math.round(dx0 - 6), Math.round(iyB), 2, 1); ctx.fillRect(Math.round(dx0 + 4), Math.round(iyB), 2, 1); }
+        }
+      }
+    }
+    ctx.restore();
+  }
+  // 거대 망치 화산 분화구 · 용암 웅덩이 · 소용돌이 등 화염 무기 Q 공용 팔레트(v1.4.19)
+  const LAVA_PAL = { crust: '#3a140a', deep: '#7a240c', low: '#d8400f', mid: '#ff6a1a', hi: '#ffb03a', core: '#ffe27a', smoke: '#2a1a16' };
+  const LAVA_SILVER_PAL = { crust: '#232630', deep: '#4a5262', low: '#8aa0bc', mid: '#c6d8ec', hi: '#edf5ff', core: '#ffffff', smoke: '#2a2a32' };
+  const LAVA_FLAME3_PAL = { crust: '#360c06', deep: '#8c1a0a', low: '#e83c0c', mid: '#ff7a1a', hi: '#ffc83c', core: '#fff2a0', smoke: '#2a140e' };
   function drawEnemy(e) {
     const A = animAtlas(false, 'enemy' + (e.def ? e.def.sprite : 0));
     const img = IMG[e.sprite];
@@ -7692,19 +8008,13 @@
       ctx.restore();
     };
     // red-moon rim light (stronger while winding up)
+    if (e.burn > 0 || e.bleed > 0) drawStatusFx(e, A, A ? enemyAnimIdx(e, A) : 0, dw, dh, 0, 'back', A ? null : img);   // v1.4.19 — 몸 뒤 불꽃(실루엣 Wrap)
     drawBody(getSil(A ? A.src : e.sprite, e.elite ? [255, 180, 100] : [255, 96, 72]), 1.4 + 0.3, -1.3, wind ? 0.6 : 0.3, true);
     drawBody(A ? A.img : img, 0, 0, 1, false);
     // v1.0 crisp WHITE pixel silhouette flash on hit (replaces the faint additive re-draw)
     if (e.flash > 0) drawBody(getSil(A ? A.src : e.sprite, [255, 255, 255]), 0, 0, clamp(e.flash / 0.09, 0, 1) * 0.85, true);
-    if (e.burn > 0) {
-      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.18 + Math.sin(G.time * 14) * 0.08;
-      ctx.fillStyle = '#ff7a3a'; ctx.fillRect(-dw / 2, -dh, dw, dh); ctx.restore();
-    }
-    if (e.bleed > 0) {
-      ctx.save(); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.9; ctx.fillStyle = '#e0464e';
-      for (let i = 0; i < Math.min(5, e.bleed); i++) ctx.fillRect(-dw / 2 + 4 + i * 5, -dh - 5, 3, 3);
-      ctx.restore();
-    }
+    // v1.4.19 — 화상·출혈 도트 이펙트 (플랫 사각형·3x3 네모 대체)
+    drawStatusFx(e, A, A ? enemyAnimIdx(e, A) : 0, dw, dh, 0, 'front', A ? null : img);
     ctx.restore();
     // v0.9 pre-attack telegraph: crimson eye-glint cross + rising spark dots (pixel grid, no vector ring)
     if (wind) {
@@ -7825,10 +8135,13 @@
       ctx.restore();
     };
     // crimson rim light
+    if (b.burn > 0 || b.bleed > 0) drawStatusFx(b, A, A ? bossAnimIdx(b, A) : 0, dw, dh, oy, 'back', A ? null : img);   // v1.4.19 — 몸 뒤 불꽃
     drawBody(getSil(A ? A.src : b.sprite, en ? [255, 70, 54] : [255, 96, 78]), 2, -2, en ? 0.5 + Math.sin(t * 6) * 0.1 : 0.32, true);
     drawBody(A ? A.img : img, 0, 0, 1, false);
     // v1.0 crisp white silhouette flash on hit
     if (b.flash > 0) drawBody(getSil(A ? A.src : b.sprite, [255, 255, 255]), 0, 0, clamp(b.flash / 0.09, 0, 1) * 0.85, true);
+    // v1.4.19 — 보스에게도 화상·출혈 도트 이펙트 (같은 실루엣 외곽 스프라이트 기준)
+    drawStatusFx(b, A, A ? bossAnimIdx(b, A) : 0, dw, dh, oy, 'front', A ? null : img);
     ctx.restore();
     // phase 2 cracks glow on eclipse lord
     if (b.num === 4 && b.phase === 2) {
@@ -8877,8 +9190,305 @@
         ctx.globalAlpha = 0.10 * k + 0.04; ctx.fillStyle = f.color || '#8ff5ea';
         ctx.fillRect(f.x - f.w / 2, 60, f.w, G.room.floorY - 60);
       } else if (f.type === 'bleedPop') {
-        ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = k * 0.8; ctx.fillStyle = '#e0464e';
-        ctx.beginPath(); ctx.arc(f.x, f.y, 8 + (1 - k) * 8, 0, Math.PI * 2); ctx.fill();
+        // v1.4.19 — 픽셀 핏방울 팟 (매끈한 발광 원 대체): 붉은 도트가 사방으로 튀며 살짝 떨어진다
+        const pr = 1 - k;
+        for (let i = 0; i < 6; i++) {
+          const a = i * 1.047 + 0.6;
+          const d = 2 + pr * (9 + (i % 2) * 5);
+          const sx = f.x + Math.cos(a) * d, sy = f.y + Math.sin(a) * d * 0.72 + pr * pr * 6;
+          ctx.globalAlpha = k;
+          ctx.fillStyle = i % 3 === 0 ? '#ff6a72' : (i % 3 === 1 ? '#e0333c' : '#a81424');
+          ctx.fillRect(Math.round(sx), Math.round(sy), 2, 2);
+        }
+        ctx.globalAlpha = k * 0.95; ctx.fillStyle = '#ff7a80'; ctx.fillRect(Math.round(f.x) - 1, Math.round(f.y) - 1, 3, 3);
+        ctx.fillStyle = '#ffd0d0'; ctx.fillRect(Math.round(f.x), Math.round(f.y), 1, 1);
+      } else if (f.type === 'burnBurst') {
+        // v1.4.19 — 화상 틱 순간: 실루엣 주변에서 피어오르는 작은 도트 불꽃 버스트 + 불티
+        const pr = 1 - k, sd = f.seed || 0, stk = f.stacks || 1;
+        const n = 3 + Math.min(3, Math.round(stk * 0.5)), hh = f.hh || 44;
+        for (let i = 0; i < n; i++) {
+          const h1 = hash01(i * 11 + Math.floor(sd * 7) + 3), h2 = hash01(i * 17 + 5);
+          const bx = f.x + (h1 - 0.5) * hh * 0.7, by = f.y + hh * 0.32 * (h2 - 0.3) - pr * 8;
+          const hgt = (6 + 9 * h2) * (0.72 + 0.55 * pr) * (0.85 + 0.2 * stk / 5);
+          ctx.globalAlpha = k * 0.95;
+          drawFlameTongue(bx, by, 2 + Math.round(h1 * 1.4), hgt, G.time * 9 + i * 1.1 + sd, ST_FIRE_PAL);
+        }
+        for (let i = 0; i < 5; i++) {
+          const h1 = hash01(i * 7 + Math.floor(sd * 3) + 1), h2 = hash01(i * 13 + 9);
+          ctx.globalAlpha = k;
+          ctx.fillStyle = i % 2 ? '#ffd23c' : '#ff8a2a';
+          ctx.fillRect(Math.round(f.x + (h1 - 0.5) * hh * 0.9), Math.round(f.y - 4 - pr * (14 + h2 * 14)), 2, 2);
+        }
+      } else if (f.type === 'bloodBurst') {
+        // v1.4.19 — 5중첩 출혈 폭발: 점선 픽셀 충격 링 + 사방으로 튀는 붉은 도트 혈흔 파편 + 바닥 핏자국
+        const pr = 1 - k, pw = f.power || 1, sd = f.seed || 0;
+        const floorY = f.y + (f.hh || 40) * 0.5;
+        const rad = lerp(f.r0 || 8, f.r1 || 60, 1 - Math.pow(1 - pr, 2));
+        for (let i = 0; i < 22; i++) {
+          if ((i + Math.floor(pr * 10)) % 2) continue;
+          const a = i / 22 * Math.PI * 2;
+          const rr = rad * (0.9 + 0.12 * hash01(i + Math.floor(sd * 5)));
+          ctx.globalAlpha = k * 0.9;
+          ctx.fillStyle = i % 3 === 0 ? '#ff5a63' : (i % 3 === 1 ? '#e0333c' : '#a81424');
+          const sz = i % 4 === 0 ? 3 : 2;
+          ctx.fillRect(Math.round(f.x + Math.cos(a) * rr - sz / 2), Math.round(f.y + Math.sin(a) * rr * 0.72 - sz / 2), sz, sz);
+        }
+        for (let i = 0; i < 16; i++) {
+          const h1 = hash01(i * 9 + 3 + Math.floor(sd * 11)), h2 = hash01(i * 21 + 7), h3 = hash01(i * 27 + 13);
+          const a = (i / 16) * Math.PI * 2 + h1 * 0.5;
+          const sp = (70 + 150 * h2) * pw;
+          const vx = Math.cos(a) * sp, vy = Math.sin(a) * sp * 0.75 - 60 * pw;
+          const tt = pr * 0.52;
+          let bx = f.x + vx * tt, by = f.y + vy * tt + 0.5 * 520 * tt * tt;
+          const onFloor = by > floorY;
+          if (onFloor) { by = floorY; bx = f.x + vx * 0.20 * (0.5 + pr); }
+          const sz = onFloor ? 2 + Math.round(h3 * 2.2) : 2 + Math.round(h3 * 1.4);
+          ctx.globalAlpha = k * (onFloor ? 0.8 : 0.96);
+          ctx.fillStyle = i % 4 === 0 ? '#ff8a90' : (i % 4 === 1 ? '#e0333c' : (i % 4 === 2 ? '#a81424' : '#7c0e1c'));
+          ctx.fillRect(Math.round(bx - sz / 2), Math.round(onFloor ? by - 1 : by - sz / 2), sz, onFloor ? 2 : sz);
+          if (!onFloor && pr < 0.8) { ctx.globalAlpha = k * 0.45; ctx.fillRect(Math.round(bx - vx * 0.022), Math.round(by - vy * 0.022 - 1), 2, 2); }
+        }
+      } else if (f.type === 'soulVortex') {
+        // v1.4.19 — w8 Q 「영혼 불꽃 소용돌이」: 청록 도트 스파이럴 회오리 + 솟는 불꽃 혀 + 빨려드는 기류 (T2 은빛 / T3 월식 청록)
+        const tt0 = tt, life = f.life, r = f.r, sd = f.seed || 0;
+        const fade = Math.min(1, tt0 / 0.14) * clamp((life - tt0) / 0.28, 0, 1);
+        const grow = 0.72 + 0.28 * Math.min(1, tt0 / 0.22);
+        const pal = f.tier === 2 ? ST_SILVER_PAL : (f.tier >= 3 ? ST_ECLIPSE_PAL : ST_SOUL_PAL);
+        const spin = tt0 * 7.6;
+        const cy0 = f.y - r * 0.42;
+        ctx.save(); ctx.globalCompositeOperation = 'lighter';
+        const gg = ctx.createRadialGradient(f.x, cy0, 2, f.x, cy0, r * 1.25);
+        const gc = f.tier === 2 ? '210,228,255' : '100,238,226';
+        gg.addColorStop(0, 'rgba(' + gc + ',' + (0.20 * fade).toFixed(3) + ')');
+        gg.addColorStop(0.6, 'rgba(' + gc + ',' + (0.07 * fade).toFixed(3) + ')');
+        gg.addColorStop(1, 'rgba(' + gc + ',0)');
+        ctx.fillStyle = gg; ctx.fillRect(f.x - r * 1.3, cy0 - r * 1.3, r * 2.6, r * 2.6);
+        ctx.restore();
+        // 3줄기 픽셀 스파이럴 팔 — 안쪽으로 감기며 회전, 공명하는 원뿔 괘적
+        for (let arm = 0; arm < 3; arm++) {
+          for (let j = 0; j < 16; j++) {
+            const u = j / 15;
+            const rr = r * (0.14 + 0.86 * u) * grow;
+            const ang = arm * 2.094 + u * 3.6 - spin * (1.15 - 0.4 * u) + sd;
+            const ox = f.x + Math.cos(ang) * rr, oy = cy0 + Math.sin(ang) * rr * 0.5 + (0.5 - u) * r * 0.42;
+            const sz = 1.5 + (1 - u) * 2.6;
+            ctx.globalAlpha = fade * (0.3 + 0.7 * (1 - u)) * (0.72 + 0.28 * Math.sin(tt0 * 15 + j * 1.3 + arm));
+            ctx.fillStyle = j % 5 === 0 ? pal.tip : (j % 3 === 0 ? pal.hi : (j % 2 === 0 ? pal.mid : pal.low));
+            ctx.fillRect(Math.round(ox - sz / 2), Math.round(oy - sz / 2), Math.round(sz), Math.round(sz));
+          }
+        }
+        // 회오리 밑동에서 타오르는 청록 불꽃 혀 (회전하며 높이 출렁)
+        const nT = 5 + (f.tier >= 2 ? 1 : 0) + (f.tier >= 3 ? 1 : 0);
+        for (let i = 0; i < nT; i++) {
+          const ang = i * (Math.PI * 2 / nT) + spin * 0.55;
+          const bx = f.x + Math.cos(ang) * r * 0.68 * grow;
+          const by = f.y + Math.sin(ang) * r * 0.16;
+          const hgt = r * (0.52 + 0.22 * Math.sin(ang)) * (0.85 + 0.15 * Math.sin(tt0 * 8 + i));
+          ctx.globalAlpha = fade * 0.95;
+          drawFlameTongue(bx, by, 3 + (i % 2), hgt, tt0 * 8 + i * 0.7 + sd, pal);
+        }
+        // 빨려드는 기류 — 바깥에서 중심으로 모이며 소용돌이치는 2px 티끌
+        for (let i = 0; i < 14; i++) {
+          const h1 = hash01(i * 13 + Math.floor(sd) + 2), h2 = hash01(i * 29 + 7);
+          const ph = (tt0 * (1.1 + 0.5 * h2) + h1) % 1;
+          const rr = r * 1.9 * (1 - ph) * (0.75 + 0.35 * h2) + r * 0.12;
+          const ang = i * 0.9 + ph * 5.2 + sd + spin * 0.25;
+          const px0 = f.x + Math.cos(ang) * rr, py0 = cy0 + Math.sin(ang) * rr * 0.55 - (1 - ph) * 8;
+          ctx.globalAlpha = fade * Math.sin(ph * Math.PI) * 0.8;
+          ctx.fillStyle = i % 3 === 0 ? pal.tip : (i % 3 === 1 ? pal.mid : pal.hi);
+          ctx.fillRect(Math.round(px0), Math.round(py0), 2, 2);
+        }
+      } else if (f.type === 'soulField') {
+        // v1.4.19 — w8 Q 청록 도깨비불 장판(3초): 바닥 잔불 덩어리 + 떠오르는 도깨비불 불꽃
+        const tt0 = tt, life = f.life, halfW = f.w / 2, sd = f.seed || 0;
+        const fade = Math.min(1, tt0 / 0.18) * clamp((life - tt0) / 0.4, 0, 1);
+        const pal = f.tier === 2 ? ST_SILVER_PAL : (f.tier >= 3 ? ST_ECLIPSE_PAL : ST_SOUL_PAL);
+        // ① 바닥 잔불: 불규칙하게 듬성듬성 놓인 작은 불씨 불꽃 + 옅은 잔광
+        ctx.globalAlpha = fade * 0.16; ctx.fillStyle = pal.low;
+        ctx.fillRect(Math.round(f.x - halfW), Math.round(f.y - 1), Math.round(f.w), 2);
+        const cl = Math.max(3, Math.round(f.w / 15));
+        for (let i = 0; i < cl; i++) {
+          const h1 = hash01(i * 7 + Math.floor(sd * 9) + 1), h2 = hash01(i * 13 + 5);
+          const bx = f.x - halfW + (i + 0.5) * (f.w / cl) + (h1 - 0.5) * 6;
+          const fl = 0.5 + 0.5 * Math.sin(G.time * (5 + 3 * h2) + i * 1.4 + sd);
+          const hgt = 5 + 5 * fl + 3 * h2;
+          ctx.globalAlpha = fade * (0.6 + 0.35 * fl);
+          drawFlameTongue(bx, f.y + 1, 2 + Math.round(h1 * 1.6), hgt, tt0 * 6 + i * 1.1 + sd, pal);
+          ctx.globalAlpha = fade * 0.8; ctx.fillStyle = pal.hi; ctx.fillRect(Math.round(bx), Math.round(f.y), 2, 1);
+        }
+        // ② 떠오르는 도깨비불(will-o'-wisp) 불꽃들 — 살랑거리며 위로 떠오른다
+        const n = f.wisps || 3;
+        for (let i = 0; i < n; i++) {
+          const h1 = hash01(i * 13 + Math.floor(sd * 7) + 5), h2 = hash01(i * 29 + 11 + Math.floor(sd * 3));
+          const bx = f.x + (h1 - 0.5) * f.w * 0.74;
+          const cyc = (tt0 * (0.40 + 0.24 * h2) + i * 0.31) % 1;
+          const rise = Math.sin(cyc * Math.PI);
+          const wy = f.y - 6 - rise * 26 - Math.sin(tt0 * 4 + i) * 3;
+          const wx = bx + Math.sin(tt0 * 3.4 + i * 2.1 + sd) * 6;
+          const sc = 1 + 0.18 * Math.sin(G.time * 9 + i * 1.7);
+          ctx.globalAlpha = fade * (0.72 + 0.28 * Math.sin(cyc * Math.PI));
+          drawFlameTongue(wx, wy + 7, 6, 21 * sc, tt0 * 7 + i * 1.3 + sd, pal);
+          // 도깨비불의 눈(작은 흰-청록 코어) + 위로 흩어지는 불티
+          ctx.globalAlpha = fade * 0.95;
+          ctx.fillStyle = pal.tip; ctx.fillRect(Math.round(wx - 1), Math.round(wy + 1), 3, 3);
+          ctx.fillStyle = '#ffffff'; ctx.fillRect(Math.round(wx), Math.round(wy + 2), 1, 1);
+          if (Math.sin(tt0 * 11 + i * 2.2) > 0.1) { ctx.fillStyle = pal.hi; ctx.fillRect(Math.round(wx - 1), Math.round(wy - 5), 2, 4); }
+          for (let j = 0; j < 2; j++) {
+            const ep = (tt0 * 0.9 + h1 + j * 0.5) % 1;
+            ctx.globalAlpha = fade * (1 - ep) * 0.8;
+            ctx.fillStyle = j ? pal.hi : pal.mid;
+            ctx.fillRect(Math.round(wx + Math.sin(tt0 * 3 + j * 2 + i) * 5), Math.round(wy - 6 - ep * 14), 2, 2);
+          }
+        }
+      } else if (f.type === 'lavaCrater') {
+        // v1.4.19 — w9 Q 용암 분화구: 지면을 갈라내며 타는 픽셀 균열 + 잔열 불꽃 (단일 초대형)
+        const tt0 = tt, life = f.life, r = f.r, sd = f.seed || 0;
+        const fade = Math.min(1, tt0 / 0.08) * clamp((life - tt0) / 0.5, 0, 1);
+        const kk = clamp(tt0 / (life * 0.55), 0, 1);
+        for (let i = 0; i < 9; i++) {
+          const a = (i / 9) * Math.PI * 2 + hash01(i * 7 + Math.floor(sd) + 1) * 0.6;
+          const len = r * (0.55 + 0.55 * hash01(i * 13 + 5)) * (0.35 + 0.65 * kk);
+          const steps = Math.max(3, Math.round(len / 3));
+          for (let j = 0; j < steps; j++) {
+            const u = j / steps;
+            const px0 = f.x + Math.cos(a) * u * len, py0 = f.y + Math.sin(a) * u * len * 0.22;
+            ctx.globalAlpha = fade * (1 - u * 0.55);
+            ctx.fillStyle = u < 0.35 ? LAVA_PAL.core : (u < 0.65 ? LAVA_PAL.hi : (u < 0.85 ? LAVA_PAL.mid : LAVA_PAL.low));
+            ctx.fillRect(Math.round(px0), Math.round(py0), u < 0.5 ? 3 : 2, 2);
+          }
+        }
+        const rr = r * (0.34 + 0.18 * kk);
+        ctx.globalAlpha = fade * 0.92;
+        ctx.fillStyle = LAVA_PAL.crust; ctx.fillRect(Math.round(f.x - rr), Math.round(f.y - 3), Math.round(rr * 2), 5);
+        ctx.fillStyle = LAVA_PAL.deep; ctx.fillRect(Math.round(f.x - rr * 0.82), Math.round(f.y - 2), Math.round(rr * 1.64), 3);
+        ctx.fillStyle = LAVA_PAL.low; ctx.fillRect(Math.round(f.x - rr * 0.6), Math.round(f.y - 1), Math.round(rr * 1.2), 2);
+        for (let i = 0; i < 5; i++) {
+          const h1 = hash01(i * 17 + Math.floor(sd * 5) + 3), h2 = hash01(i * 23 + 7);
+          const bx = f.x + (h1 - 0.5) * rr * 1.5;
+          const hgt = (10 + 16 * h2) * fade * (0.55 + 0.45 * Math.sin(tt0 * 9 + i * 1.7));
+          ctx.globalAlpha = fade * 0.95;
+          if (hgt > 2) drawFlameTongue(bx, f.y, 2 + (i % 2), hgt, tt0 * 8 + i * 1.3 + sd, ST_FIRE_PAL);
+        }
+        for (let i = 0; i < 8; i++) {
+          const h1 = hash01(i * 3 + Math.floor(sd * 3) + 9), h2 = hash01(i * 5 + 2);
+          const ph = (tt0 * (0.8 + 0.5 * h2) + h1) % 1;
+          ctx.globalAlpha = fade * (1 - ph) * 0.9;
+          ctx.fillStyle = i % 3 === 0 ? '#fff2a0' : (i % 3 === 1 ? '#ffc83c' : '#ff7a1e');
+          ctx.fillRect(Math.round(f.x + (h1 - 0.5) * r * 1.5 + Math.sin(tt0 * 3 + i) * 5), Math.round(f.y - 4 - ph * (24 + 20 * h2)), 2, 2);
+        }
+      } else if (f.type === 'lavaBoulder') {
+        // v1.4.19 — w9 Q 포물선을 그리며 날아가는 불타는 용암 바위 (높은 호 궤적 + 화염 꼬리)
+        const tt0 = tt;
+        const T = f.life, u = clamp(tt0 / T, 0, 1);
+        const bx = lerp(f.x0, f.x1, u), by = lerp(f.y0, f.y1, u) - 4 * f.arcH * u * (1 - u);
+        const sz = f.size;
+        for (let i = 1; i <= 12; i++) {
+          const uu = clamp(u - i * 0.021, 0, 1);
+          const tx = lerp(f.x0, f.x1, uu), ty = lerp(f.y0, f.y1, uu) - 4 * f.arcH * uu * (1 - uu);
+          ctx.globalAlpha = (1 - i / 13.5) * 0.92;
+          ctx.fillStyle = i <= 3 ? '#ffc83c' : (i <= 6 ? '#ff6a1a' : (i <= 9 ? '#c8380e' : '#6e1c0a'));
+          const s = Math.max(2, sz * 0.66 * (1 - i / 14));
+          ctx.fillRect(Math.round(tx - s / 2 + Math.sin(i * 2.1 + tt0 * 30) * 2), Math.round(ty - s / 2), Math.round(s), Math.round(s));
+          if (i % 2 === 0) { ctx.fillStyle = '#ffc83c'; ctx.fillRect(Math.round(tx + 3), Math.round(ty - s * 0.7), 2, 2); }
+        }
+        // ②-1 픽셀 암석 본체(검붉은 용암 바위 실루엣 + 균열 불빛) — 그 위에 작열 구체 도트 시트를 얹는다
+        {
+          const rk = sz * 0.55;
+          const rows2 = [[1.0, -0.62], [0.86, -0.34], [0.72, 0.0], [0.52, 0.34]];
+          for (const [wq, yo] of rows2) {
+            ctx.globalAlpha = 0.98;
+            ctx.fillStyle = yo < -0.5 ? '#4a2214' : (yo < 0 ? '#33170f' : '#24100a');
+            ctx.fillRect(Math.round(bx - rk * wq), Math.round(by + rk * yo), Math.round(rk * 2 * wq), Math.max(2, Math.round(rk * 0.34)));
+          }
+          ctx.fillStyle = '#ff8a1e'; ctx.fillRect(Math.round(bx - rk * 0.35), Math.round(by - rk * 0.1), 2, Math.max(2, Math.round(rk * 0.7)));
+          ctx.fillRect(Math.round(bx + rk * 0.1), Math.round(by - rk * 0.45), 2, 3);
+          ctx.fillStyle = '#ffe27a'; ctx.fillRect(Math.round(bx - rk * 0.15), Math.round(by - rk * 0.05), 2, 2);
+        }
+        const S = FXS[f.sheet] || FXS['fx_enemy_orb_gold'];
+        const img2 = S && (S.canvas || IMG[S.src]);
+        // 열기 글로우 (작은 원형)
+        ctx.save(); ctx.globalCompositeOperation = 'lighter';
+        const gg2 = ctx.createRadialGradient(bx, by, 1, bx, by, sz * 1.5);
+        gg2.addColorStop(0, 'rgba(255,170,70,.34)'); gg2.addColorStop(1, 'rgba(255,90,20,0)');
+        ctx.fillStyle = gg2; ctx.fillRect(bx - sz * 1.5, by - sz * 1.5, sz * 3, sz * 3);
+        ctx.restore();
+        ctx.save(); ctx.translate(Math.round(bx), Math.round(by));
+        if (img2) {
+          const fi = Math.floor(G.time * 12 + (f.seed || 0)) % S.frames;
+          const dw2 = sz * 1.85, dh2 = dw2 * S.ch / S.cw;
+          ctx.drawImage(img2, fi * S.cw, 0, S.cw, S.ch, -dw2 / 2, -dh2 / 2, dw2, dh2);
+        } else { ctx.fillStyle = '#ff8a1e'; ctx.fillRect(-sz / 2, -sz / 2, sz, sz); }
+        ctx.restore();
+        for (let i = 0; i < 3; i++) {
+          const h1 = hash01(i * 7 + Math.floor((f.seed || 0) * 5) + 1);
+          ctx.globalAlpha = 0.6 + 0.35 * Math.sin(G.time * 19 + i * 2.1);
+          ctx.fillStyle = i % 2 ? '#ffd23c' : '#ff6a1a';
+          ctx.fillRect(Math.round(bx + (h1 - 0.5) * sz * 1.6), Math.round(by + (0.5 - h1) * sz + 2 + Math.sin(G.time * 20 + i) * 3), 2, 2);
+        }
+      } else if (f.type === 'lavaPool') {
+        // v1.4.19 — w9 Q 용암 웅덩이: 지글거리는 픽셀 용융 웅덩이(유기적 실루엣) + 끓는 기포 + 잔불 불꽃 + 불티
+        const tt0 = tt, life = f.life, halfW = f.w / 2, sd = f.seed || 0;
+        const fade = Math.min(1, tt0 / 0.12) * clamp((life - tt0) / 0.45, 0, 1);
+        const pal = f.tier === 2 ? LAVA_SILVER_PAL : (f.tier >= 3 ? LAVA_FLAME3_PAL : LAVA_PAL);
+        const H = Math.max(8, Math.round(11 + 1.5 * (f.tier || 1)));     // 웅덩이 높이(px)
+        // ① 검붉은 열곡 껍질(가장자리 요철이 있는 반타원 픽셀 실루엣)
+        const blob = (hh, wk, colFn, aMul, dy) => {
+          for (let row = 0; row < hh; row++) {
+            const u = row / Math.max(1, hh - 1);
+            const hw0 = halfW * wk * Math.sqrt(Math.max(0.06, 1 - u * u * 0.92));
+            const jl = Math.round(hash01(row * 7 + Math.floor(sd * 11) + 1) * 6 * (0.4 + u));
+            const jr = Math.round(hash01(row * 13 + Math.floor(sd * 7) + 5) * 6 * (0.4 + u));
+            const x0 = f.x - hw0 + jl, x1 = f.x + hw0 - jr;
+            if (x1 - x0 < 4) continue;
+            ctx.globalAlpha = fade * aMul;
+            ctx.fillStyle = colFn(u);
+            ctx.fillRect(Math.round(x0), Math.round(f.y - row - 1 + (dy || 0)), Math.round(x1 - x0), 1);
+          }
+        };
+        blob(H + 3, 1.04, (u) => (u > 0.8 ? pal.crust : pal.crust), 0.95);                    // 외곽 응고 껍질
+        blob(H, 0.94, (u) => (u < 0.22 ? pal.deep : u < 0.55 ? pal.low : u < 0.82 ? pal.mid : pal.hi), 0.97);   // 용융 층
+        blob(Math.round(H * 0.62), 0.62, (u) => (u < 0.5 ? pal.mid : pal.hi), 0.95);        // 뜨거운 중심(밝은 코어)
+        blob(Math.round(H * 0.36), 0.34, (u) => (u < 0.5 ? pal.hi : pal.core), 0.95);
+        // ② 표면의 식은 껍질 조각(어두운 바위 부스러기) + 균열 불빛
+        for (let i = 0; i < 4; i++) {
+          const h1 = hash01(i * 19 + Math.floor(sd * 5) + 3), h2 = hash01(i * 23 + 7);
+          const bx = f.x + (h1 - 0.5) * f.w * 0.7, by = f.y - 1 - Math.round(h2 * (H * 0.5));
+          ctx.globalAlpha = fade * 0.9; ctx.fillStyle = pal.crust;
+          ctx.fillRect(Math.round(bx), Math.round(by), 3 + Math.round(h2 * 3), 2);
+          ctx.globalAlpha = fade * 0.85; ctx.fillStyle = pal.hi;
+          ctx.fillRect(Math.round(bx) - 1, Math.round(by) + 2, 2, 1);
+        }
+        // ③ 지글거리는 기포: 부풀었다 터지는 픽셀 링 (1~3개)
+        const nb = Math.max(2, Math.round(f.w / 26));
+        for (let i = 0; i < nb; i++) {
+          const h1 = hash01(i * 11 + Math.floor(sd * 7) + 1), h2 = hash01(i * 17 + 5);
+          const ph = (G.time * (1.5 + 0.9 * h2) + h1 * 3) % 1;
+          const bx = f.x + (h1 - 0.5) * f.w * 0.72;
+          const br = 2 + Math.round(ph * 4);            // 2 → 6px
+          const by = f.y - 2 - Math.round(h2 * H * 0.28);
+          ctx.globalAlpha = fade * (1 - ph * 0.75);
+          ctx.fillStyle = pal.core;
+          ctx.fillRect(Math.round(bx - br / 2), Math.round(by - br + 1), br, 1);
+          ctx.fillStyle = ph < 0.6 ? pal.hi : pal.mid;
+          ctx.fillRect(Math.round(bx - br / 2), Math.round(by - br + 2), 1, br - 2);
+          ctx.fillRect(Math.round(bx + br / 2 - 1), Math.round(by - br + 2), 1, br - 2);
+          if (ph > 0.78) { ctx.globalAlpha = fade * (1 - (ph - 0.78) / 0.22) * 0.9; ctx.fillStyle = pal.hi; ctx.fillRect(Math.round(bx - 2), Math.round(by - br - 2), 4, 2); ctx.fillRect(Math.round(bx - 3), Math.round(by - br - 4), 2, 2); ctx.fillRect(Math.round(bx + 1), Math.round(by - br - 3), 2, 2); }
+        }
+        // ④ 잔불 불꽃 혀 (2~3개) + 위로 피어오르는 불티
+        const nT = 2 + (f.tier >= 3 ? 1 : 0);
+        for (let i = 0; i < nT; i++) {
+          const h1 = hash01(i * 31 + Math.floor(sd * 3) + 11), h2 = hash01(i * 37 + 2);
+          const bx = f.x + (h1 - 0.5) * f.w * 0.66;
+          const hgt = (7 + 8 * h2) * fade * (0.6 + 0.4 * Math.sin(tt0 * 8 + i * 1.7 + sd));
+          if (hgt > 1.5) { ctx.globalAlpha = fade * 0.9; drawFlameTongue(bx, f.y - H * 0.35, 2 + (i % 2), hgt, tt0 * 7 + i * 1.3 + sd, ST_FIRE_PAL); }
+        }
+        for (let i = 0; i < Math.min(9, 4 + Math.round(f.w / 22)); i++) {
+          const h1 = hash01(i * 7 + Math.floor(sd * 3) + 9), h2 = hash01(i * 13 + 2);
+          const ph = (G.time * (0.55 + 0.5 * h2) + h1) % 1;
+          ctx.globalAlpha = fade * Math.sin(ph * Math.PI) * 0.9;
+          ctx.fillStyle = i % 3 === 0 ? pal.core : (i % 3 === 1 ? pal.hi : pal.mid);
+          ctx.fillRect(Math.round(f.x + (h1 - 0.5) * f.w * 0.8 + Math.sin(G.time * 2.6 + i) * 4), Math.round(f.y - H * 0.4 - ph * 24), 2, 2);
+        }
       } else if (f.type === 'spark') {
         f.x += f.vx * 0.016; f.y += f.vy * 0.016; ctx.globalAlpha = k; ctx.fillStyle = f.color; ctx.fillRect(f.x, f.y, 2, 2);
       } else if (f.type === 'stuckArrow') {
@@ -8959,6 +9569,37 @@
     ctx.save(); ctx.textAlign = 'center';
     for (const t of G.texts) {
       const k = 1 - t.t / t.life;
+      const isBurn = t.kind === 'burn', isBleed = t.kind === 'bleed';
+      // v1.4.19 — 상태이상(화상·출혈) 틱 피해 숫자: 도트 불꽃/핏방울 아이콘 + 이중 테두리로 선명하게
+      if (isBurn || isBleed) {
+        const pop = 1 + clamp((0.16 - t.t) * 2.4, 0, 0.4);
+        const fs = Math.round((t.size || 11) * pop);
+        ctx.save();
+        ctx.font = fs + 'px Galmuri11, Pretendard, "Noto Sans KR", sans-serif';
+        ctx.globalAlpha = clamp(k * 1.7, 0, 1);
+        const ox = Math.round(t.x), oy = Math.round(t.y);
+        // ① 바깥 어두운 테두리 → ② 색 글로우 → ③ 밝은 본체
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 4.5; ctx.strokeStyle = isBurn ? 'rgba(56,14,2,.92)' : 'rgba(46,4,10,.92)'; ctx.strokeText(t.str, ox, oy);
+        ctx.lineWidth = 2; ctx.strokeStyle = isBurn ? 'rgba(255,120,26,.8)' : 'rgba(255,70,90,.75)'; ctx.strokeText(t.str, ox, oy);
+        ctx.fillStyle = t.color; ctx.fillText(t.str, ox, oy);
+        // 미니 픽셀 아이콘(숫자 왼쪽)
+        const tw = ctx.measureText(t.str).width;
+        const ix = Math.round(ox - tw / 2 - 6), iy = oy - Math.round(fs * 0.42);
+        const f2 = Math.floor(t.t * 16) % 2;
+        if (isBurn) {
+          ctx.fillStyle = '#ff4d12'; ctx.fillRect(ix - 2, iy, 4, 4);
+          ctx.fillStyle = '#ff8f22'; ctx.fillRect(ix - 1, iy - 2 - f2, 3, 4);
+          ctx.fillStyle = '#ffc83c'; ctx.fillRect(ix - 1, iy, 3, 3);
+          ctx.fillStyle = '#fff2a0'; ctx.fillRect(ix, iy + 1 - f2, 1, 2);
+        } else {
+          ctx.fillStyle = '#7c0e1c'; ctx.fillRect(ix - 1, iy - 1, 3, 6);
+          ctx.fillStyle = '#e0333c'; ctx.fillRect(ix, iy, 2, 5);
+          ctx.fillStyle = '#ff8a90'; ctx.fillRect(ix, iy + 1, 1, 2);
+        }
+        ctx.restore();
+        continue;
+      }
       const pop = t.crit ? 1 + clamp((0.15 - t.t) * 4, 0, 0.5) : 1;
       ctx.globalAlpha = clamp(k * 1.6, 0, 1);
       ctx.font = Math.round(t.size * pop) + 'px Galmuri11, Pretendard, "Noto Sans KR", sans-serif';
@@ -9345,7 +9986,7 @@
         <div class="moon">🌒</div>
         <h1>블러드문: 월식의 성채</h1>
         <div class="en">BLOODMOON: CITADEL OF THE ECLIPSE</div>
-        <div class="ver">v1.4.18</div>
+        <div class="ver">v1.4.19</div>
       </div>
       <div class="title-tag">붉은 달이 뜬 밤, 모두가 같은 밤을 무한히 반복하는 성채.<br>무명의 회귀자가 되살아나 — 빌드를 깎아 월식의 군주를 찢어라.</div>
       <div class="btn-row" style="margin-top:1.4cqh">
@@ -10846,6 +11487,7 @@
     loading() { return !!(ldRun && ldRun.active); },
     wake() { return { state: P.state, wakeT: +(P.wakeT || 0).toFixed(2), stage: wakeStageOf(P.wakeT || 0), locked: P.controlsLockT > 0, weapon: P.weapons[P.cur] }; },
     fxSheetNames() { return Object.keys(FXS); },
+    hasSheet(name) { return !!FXS[name]; },
     fxSheetMeta(name) { const S = FXS[name]; return S ? { frames: S.frames, cw: S.cw, ch: S.ch, hasImg: !!(S.canvas || IMG[S.src]) } : null; },
     imgOk(name) { return !!IMG[name]; },
     fxSheetURL(name) { const S = FXS[name]; if (!S) return null; try { if (S.canvas) return S.canvas.toDataURL('image/png'); const img = IMG[S.src]; if (!img) return null; const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; c.getContext('2d').drawImage(img, 0, 0); return c.toDataURL('image/png'); } catch (e) { return null; } },
@@ -11028,6 +11670,14 @@
     gainAwakeTest(n) { gainAwake(n); return { aw: +P.aw.toFixed(2), awT: +P.awT.toFixed(2), awTMax: P.awTMax || 8 }; },
     trailInfo(wid) { const tier = weaponTier(wid); const spec = (SWING[wid] || [])[0] || {}; const base = spec.trail || [170, 240, 240]; return { tier: tier, base: base, col: evoTrailMix(wid, tier, base), glow: EVO3_GLOW[wid] || null, haloPass: tier >= 3, extraLayers: tier >= 2, heldSrc: weaponEvoHeldSrc(wid, tier) }; },
     setBleedOn(e, n) { if (e) { e.bleed = n; e.bleedT = 4; } return e ? e.bleed : -1; },
+    // v1.4.19 QA hooks — 상태이상 도트 FX(화상·출혈) · w8/w9 화염 무기 Q
+    setBurnOn(e, n) { if (e) { e.burn = n; e.burnT = 4; } return e ? e.burn : -1; },
+    statusInfo(e) { if (e == null) e = G.enemies.find(x => !x.dead) || G.boss; if (!e) return null; return { type: e.type || 'boss', x: +e.x.toFixed(1), y: +e.y.toFixed(1), w: e.w, h: e.h, hp: e.hp, maxHp: e.maxHp, burn: e.burn, burnT: +e.burnT.toFixed(2), burnTick: +e.burnTick.toFixed(3), bleed: e.bleed, bleedT: +e.bleedT.toFixed(2), slowT: +(e.slowT || 0).toFixed(2), stun: +e.stun.toFixed(2), vx: +e.vx.toFixed(1) }; },
+    fxAll() { return G.fx.map(f => ({ id: f._id, type: f.type, sheet: f.sheet || null, x: +(f.x != null ? f.x : (f.x1 != null ? f.x1 : 0)).toFixed(1), y: +(f.y != null ? f.y : (f.y1 != null ? f.y1 : 0)).toFixed(1), w: f.w ? +f.w.toFixed(1) : 0, r: f.r ? +f.r.toFixed(1) : 0, life: f.life || 0, delay: f.delay || 0, t: +(f.t || 0).toFixed(3), tier: f.tier || null, wisps: f.wisps || 0, power: f.power || 0, arcH: f.arcH || 0, y0: f.y0 != null ? +f.y0.toFixed(1) : null, x0: f.x0 != null ? +f.x0.toFixed(1) : null, x1: f.x1 != null ? +f.x1.toFixed(1) : null })); },
+    fxOfType(type) { return G.fx.filter(f => f.type === type).map(f => ({ id: f._id, type: f.type, sheet: f.sheet || null, x: +(f.x != null ? f.x : 0).toFixed(1), y: +(f.y != null ? f.y : 0).toFixed(1), w: f.w ? +f.w.toFixed(1) : 0, r: f.r ? +f.r.toFixed(1) : 0, life: f.life || 0, t: +(f.t || 0).toFixed(3), tier: f.tier || null, wisps: f.wisps || 0, arcH: f.arcH || 0, x0: f.x0 != null ? +f.x0.toFixed(1) : null, x1: f.x1 != null ? +f.x1.toFixed(1) : null })); },
+    sheetFx() { return G.fx.filter(f => f.type === 'sheet').map(f => ({ sheet: f.sheet, x: +f.x.toFixed(1), y: +f.y.toFixed(1), w: +f.w.toFixed(1), delay: +(f.delay || 0).toFixed(2), t: +(f.t || 0).toFixed(2), life: f.life })); },
+    statusTexts() { return G.texts.filter(t => t.kind === 'burn' || t.kind === 'bleed').map(t => ({ str: t.str, kind: t.kind, color: t.color, size: t.size, x: +t.x.toFixed(1), y: +t.y.toFixed(1) })); },
+    spriteBox(e) { if (e == null) e = G.enemies.find(x => !x.dead); if (!e || e.isBoss) return null; const A = animAtlas(false, 'enemy' + (e.def ? e.def.sprite : 0)); const img = IMG[e.sprite]; let dw, dh; if (A) { dw = A.M.cw * DOT; dh = A.M.ch * DOT; } else if (img) { dh = e.def.h + 4; dw = dh * img.width / img.height; } else return null; return { x: +(e.x - dw / 2).toFixed(2), y: +(e.y - dh).toFixed(2), w: +dw.toFixed(2), h: +dh.toFixed(2), atlas: !!A, cw: A ? A.M.cw : img.width, ch: A ? A.M.ch : img.height }; },
     aspd() { return +aspdMul().toFixed(3); },
     truths() { return (meta.truths || []).slice(); },
     setMetaGrade(map, id, g) { if (!meta.grade) meta.grade = { weapons: {}, armor: {} }; meta.grade[map][id] = g; recalcStats(); saveMeta(); return meta.grade[map][id]; },
